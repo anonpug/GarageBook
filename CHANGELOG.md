@@ -30,6 +30,19 @@ Since 0.1.0-beta.2:
 - The phone page names the car and the time on every page, and is sent again after a failed write.
 - The package carries the license notices, and `make package` names the head unit it is for.
 
-Books of both betas are kept. Neither beta can open a book saved by this version ([going back](docs/storage.md#a-file-that-cannot-be-read)).
+Since 0.1.0-beta.3:
+
+- A mileage that comes and goes no longer keeps an old total alive as the car's own.
+- The dashboard, schedule, parts and phone page say which mileage they were worked out from when the car gives none.
+- Two jobs on one day, one without a mileage, no longer make a job look overdue for certain.
+- Correcting the date of an old record no longer raises the mileage you entered since.
+- A replaced odometer is asked about once and kept as a record. Older mileages are not compared with it.
+- Mileages that beta.1 took from the car without your check are shown but not worked with until you compare.
+- Reverse and Drive always lock editing, and the footer says so.
+- The knob stays on the same job when a list is sorted anew.
+- Another car's book no longer affects the date of this car's mileage.
+- A phone page is sent again after a failed write even if it has not changed.
+
+The books of all three betas are kept. None of them can open a book saved by this version ([going back](docs/storage.md#a-file-that-cannot-be-read)).
 
 Since 0.1.0-beta.1: GarageBook's own book mark replaces the three stripes beside the name, and the car's mileage waits for your check.

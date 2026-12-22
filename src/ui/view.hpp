@@ -94,6 +94,7 @@ struct View {
     char unit[8];
     char odo_line[48];
     uint8_t last_icon;  // the job done last
+    bool last_unsure;   // the last one known: another may be later
     char last[3][56];
     char buttons[kHomeButtons][20];
     bool enabled[kHomeButtons];

@@ -15,6 +15,9 @@ namespace garage {
 
 const uint64_t Notebook::kReviewMs;
 
+/* What BACK answers to a question: neither of its buttons. */
+const uint32_t kNoAnswer = 2;
+
 const Mm kJump = 50000 * kMmPerKm;  // a leap worth asking about
 
 Notebook::Notebook(Store& store)
@@ -25,6 +28,7 @@ Notebook::Notebook(Store& store)
       motion_(kMotionUnknown),
       clock_day_(0),
       today_(Date::none()),
+      here_today_(Date::none()),
       parked_(false),
       gear_(kGearUnknown),
       has_park_(false),
@@ -43,6 +47,7 @@ Notebook::Notebook(Store& store)
       dialog_arg_(0),
       dialog_focus_(0),
       dialog_buttons_(0),
+      dialog_typed_(false),
       held_(kNoCommand),
       held_arg_(0),
       toast_tone_(kPlain),
@@ -71,7 +76,7 @@ Notebook::Notebook(Store& store)
   memset(&picker_, 0, sizeof(picker_));
   memset(&view_, 0, sizeof(view_));
   memset(&before_, 0, sizeof(before_));
-  dialog_title_[0] = dialog_text_[0] = dialog_yes_[0] = toast_[0] = 0;
+  dialog_title_[0] = dialog_text_[0] = dialog_yes_[0] = dialog_no_[0] = toast_[0] = 0;
 }
 
 bool Notebook::start(bool load) {
@@ -102,11 +107,11 @@ void Notebook::car(Gear gear, Reading odometer) {
   if (gear != gear_) {
     gear_ = gear;
     changed(false);
-    if (gear == kNotInPark && has_park_) parked_ = false;
+    if (in_gear()) parked_ = false;
     if (gear != kInPark && !parked_ && pending_ == kNothing && motion_ == kStandingStill &&
         (editing() || dialog_ != kNoDialog)) {
       stop_editing();
-      say(kWarn, "Editing stopped: not in Park");
+      say(kWarn, "Editing stopped: %s", has_park_ ? "not in Park" : "not parked");
     }
   }
   if (!store_.writable()) odometer = Reading::none();  // the book cannot take it
@@ -129,7 +134,7 @@ void Notebook::take_reading() {
   const Config& c = book_.config;
   if (!live_.known || !c.checked || c.here == kNoCar || pending_ != kNothing) return;
   const Profile was = c.profiles[c.here];
-  if (!book_.car_odometer(live_.mm, today_)) return;
+  if (!book_.car_odometer(live_.mm, here_today_)) return;
   data_changed();
   const Mm apart = was.odo.mm - live_.mm;
   if (offered() && was.odo.known && was.odo_source == kFromOwner &&
@@ -150,6 +155,7 @@ void Notebook::own_mileage(Mm mm) {
     const Mm apart = mm - live_.mm;
     if (apart <= kSameMm && apart >= -kSameMm) {
       c.checked = true;
+      c.profiles[c.here].car_from = 1;
       say(kGood, "That is what the car says: read from it now");
     } else {
       char now[32];
@@ -159,6 +165,73 @@ void Notebook::own_mileage(Mm mm) {
   }
   book_.confirm_odometer(mm, today_);
   data_changed();
+}
+
+/* The owner compared the car's mileage while it was `km`: it is right. */
+void Notebook::compared(uint32_t km, bool replaced) {
+  if (!unchecked()) return;
+  const Mm shown = static_cast<Mm>(km) * kMmPerKm;
+  if (live_.mm - shown > kSameMm || shown - live_.mm > kSameMm) {
+    say(kWarn, "The mileage changed: compare it again");
+    return;
+  }
+  edit_config();
+  if (replaced && !new_odometer(live_.mm, kFromCar)) return;
+  book_.check_odometer(live_.mm, today_);
+  data_changed();
+  say(kGood, "The mileage is read from the car now");
+  if (top().page == kMileage) pop();
+  changed(true);
+}
+
+/* Typed, and the owner has answered what there was to ask. */
+void Notebook::entered(Mm mm, bool replaced) {
+  edit_config();
+  if (replaced && !new_odometer(mm, kFromOwner)) return;
+  own_mileage(mm);
+  pop();
+}
+
+/* Written at once: it is a record. */
+bool Notebook::new_odometer(Mm mm, uint8_t source) {
+  const Applied a = book_.replace_odometer(mm, today_, source);
+  if (a == kApplied) {
+    pending_ = kWriteConfig;
+    return true;
+  }
+  say(kBad, a == kBookFull ? "Not saved: the book is full" : "Not saved: too many replacements");
+  return false;
+}
+
+/* A mileage that does not follow from the last one, though it is right. */
+void Notebook::ask_replaced(uint32_t value, bool typed) {
+  ask(kReplacedDialog, value, "Was the odometer replaced?", "Replaced",
+      "After a new instrument cluster the older records cannot be compared with its mileage. "
+      "Choose No if only the old number was wrong.");
+  snprintf(dialog_no_, sizeof(dialog_no_), "No");
+  dialog_typed_ = typed;
+}
+
+/* The same in few words, for a card. */
+const char* Notebook::as_of(char* out, size_t size) const {
+  const Profile& car = book_.config.profiles[book_.config.active];
+  char odo[32], day[24];
+  out[0] = 0;
+  if (car.odo.known && !live())
+    snprintf(out, size, "%s, %s", fmt_reading(car.odo, unit(), odo, sizeof(odo)),
+             date_text(car.odo_date, day, sizeof(day)));
+  return out;
+}
+
+const char* Notebook::mileage_of(char* out, size_t size) const {
+  const Profile& car = book_.config.profiles[book_.config.active];
+  char odo[32], day[24];
+  out[0] = 0;
+  if (!car.odo.known || live()) return out;
+  snprintf(out, size, "%s, %s %s", fmt_reading(car.odo, unit(), odo, sizeof(odo)),
+           car.odo_source == kFromCar ? "read from the car" : "entered",
+           car.odo_date.known ? date_text(car.odo_date, day, sizeof(day)) : "on an unknown date");
+  return out;
 }
 
 // --- The state behind the screen ---
@@ -171,8 +244,17 @@ void Notebook::changed(bool new_page) {
 
 void Notebook::data_changed() {
   ++data_revision_;
-  today_ = believe_today(clock_day_, book_);
+  work_out_today();
   changed(false);
+}
+
+/* What is wrong in the book that is shown says nothing about the car itself. */
+void Notebook::work_out_today() {
+  const Config& c = book_.config;
+  today_ = believe_today(clock_day_, book_, c.active);
+  here_today_ = c.here == c.active ? today_
+                : c.here == kNoCar ? Date::none()
+                                   : believe_today(clock_day_, book_, c.here);
 }
 
 void Notebook::push(PageId page, uint32_t arg, uint32_t focus) {
@@ -183,6 +265,7 @@ void Notebook::push(PageId page, uint32_t arg, uint32_t focus) {
   f.arg = arg;
   f.focus = focus;
   f.first = 0;
+  f.on = kNoCommand;
   changed(true);
 }
 
@@ -230,6 +313,7 @@ void Notebook::ask(DialogId id, uint32_t arg, const char* title, const char* yes
   va_end(args);
   snprintf(dialog_title_, sizeof(dialog_title_), "%s", title);
   snprintf(dialog_yes_, sizeof(dialog_yes_), "%s", yes);
+  snprintf(dialog_no_, sizeof(dialog_no_), "%s", id == kMessageDialog ? "OK" : "Cancel");
   dialog_ = id;
   dialog_arg_ = arg;
   dialog_buttons_ = id == kMessageDialog ? 1 : 2;
@@ -246,7 +330,7 @@ void Notebook::tick(uint64_t now, Motion motion, int32_t clock_day) {
   if (clock_day != clock_day_) {
     clock_day_ = clock_day;
     const Date before = today_;
-    today_ = believe_today(clock_day_, book_);
+    work_out_today();
     if (before.known != today_.known || before.day != today_.day) ++data_revision_;
     changed(false);
   }
@@ -387,7 +471,7 @@ void Notebook::key(Key key) {
     if (key == kPress)
       answer(dialog_focus_);
     else if (key == kBackKey)
-      answer(0);
+      answer(kNoAnswer);
     else {
       const uint32_t next = key == kTurnRight ? dialog_focus_ + 1 : dialog_focus_ - 1;
       if (next < dialog_buttons_) dialog_focus_ = next, changed(false);
@@ -453,11 +537,11 @@ bool Notebook::gate(Command command, uint32_t arg) {
     say(kWarn, motion_ == kMoving ? "Locked: the car is moving" : "Locked: no speed from the car");
     return false;
   }
-  if (parked_ || gear_ == kInPark) return true;
-  if (gear_ == kNotInPark && has_park_) {
-    say(kWarn, "Locked: put the car in Park");
+  if (in_gear()) {
+    say(kWarn, has_park_ ? "Locked: put the car in Park" : "Locked: a gear is engaged");
     return false;
   }
+  if (parked_ || gear_ == kInPark) return true;
   held_ = command;
   held_arg_ = arg;
   ask(kParkedDialog, 0, "Is the car parked?", "It is parked",
@@ -472,6 +556,17 @@ void Notebook::answer(uint32_t button) {
   dialog_ = kNoDialog;
   changed(true);
   const bool yes = button == 1;
+  if (id == kReplacedDialog) {
+    if (button == kNoAnswer) return;
+    Mm mm;
+    if (!dialog_typed_) {
+      compared(arg, yes);
+      if (top().page == kSetup && !unchecked()) run(kFinishSetup, 0);
+    } else if (to_mm(static_cast<int32_t>(arg), unit(), &mm)) {
+      entered(mm, yes);
+    }
+    return;
+  }
   if (id == kParkedDialog) {
     const Command command = held_;
     held_ = kNoCommand;
@@ -502,13 +597,15 @@ void Notebook::answer(uint32_t button) {
     case kLowMileageDialog: {
       Mm mm;
       if (!to_mm(static_cast<int32_t>(arg), unit(), &mm)) break;
-      own_mileage(mm);
-      pop();
+      if (book_.has_mileages())
+        ask_replaced(arg, true);
+      else
+        entered(mm, false);
       break;
     }
     case kMatchesDialog:
       run(kMatches, arg);
-      if (!unchecked()) run(kFinishSetup, 0);
+      if (dialog_ == kNoDialog && !unchecked()) run(kFinishSetup, 0);
       break;
     case kSwitchDialog:
       edit_config();
@@ -602,6 +699,7 @@ void Notebook::run(Command command, uint32_t arg) {
       if (top().page == kRecord) {
         top().arg = arg;
         top().focus = top().first = 0;
+        top().on = kNoCommand;
         changed(true);
       } else {
         push(kRecord, arg);
@@ -873,18 +971,11 @@ void Notebook::run(Command command, uint32_t arg) {
       changed(true);
       break;
     case kMatches:
-      if (!unchecked()) break;
       // Only the number that was on the screen has been compared.
-      if (live_.mm - arg * kMmPerKm > kSameMm || arg * kMmPerKm - live_.mm > kSameMm) {
-        say(kWarn, "The mileage changed: compare it again");
-        break;
-      }
-      edit_config();
-      book_.check_odometer(live_.mm, today_);
-      data_changed();
-      say(kGood, "The mileage is read from the car now");
-      if (top().page == kMileage) pop();
-      changed(true);
+      if (unchecked() && odd() && book_.has_mileages())
+        ask_replaced(arg, false);
+      else
+        compared(arg, false);
       break;
     case kSwitchCar:
       ask(kSwitchDialog, arg, "Switch vehicle?", "Switch",
@@ -1175,10 +1266,19 @@ void Notebook::doubts(char* out, size_t size) const {
   const Reading last = book_.config.profiles[book_.config.active].odo;
   char a[32], b[24];
   if (!d.odo.known) return;
+  if (d.odo_read && d.kind != Draft::kCorrection && !live()) {
+    snprintf(out, size, "The car gives no mileage any more: check this one.");
+    return;
+  }
+  const uint8_t car = book_.config.active;
+  const Event* old = d.link ? book_.find_event(d.link) : NULL;
+  const unsigned odometer = old && !d.date.known ? book_.odometer_at(book_.index_of(*old))
+                                                 : book_.odometer_at(car, d.date);
   for (uint32_t i = book_.event_count(); i-- > 0;) {
     const Event& e = book_.event(i);
     if (!book_.current(i) || e.profile != book_.config.active || e.id == d.link || !e.odo.known ||
-        !e.date.known || !d.date.known || e.date.day == d.date.day || e.odo.mm == d.odo.mm)
+        !e.date.known || !d.date.known || e.date.day == d.date.day || e.odo.mm == d.odo.mm ||
+        book_.odometer_at(i) != odometer)
       continue;
     if ((e.date.day < d.date.day) != (e.odo.mm < d.odo.mm)) {
       snprintf(out, size, "Check this: a record of %s has %s.", date_text(e.date, b, sizeof(b)),
@@ -1189,14 +1289,16 @@ void Notebook::doubts(char* out, size_t size) const {
   if (d.kind == Draft::kReplacePart || d.kind == Draft::kRemovePart ||
       d.kind == Draft::kRefitPart) {
     const Event* e = book_.last_move_of(d.items[0]);
-    if (e && e->odo.known && d.odo.mm + kSameMm < e->odo.mm) {
+    if (e && e->odo.known && d.odo.mm + kSameMm < e->odo.mm &&
+        book_.odometer_at(book_.index_of(*e)) == odometer) {
       snprintf(out, size, "Check this: it was %s at %s.",
                e->action == kInstalled ? "fitted" : "removed",
                fmt_reading(e->odo, unit(), a, sizeof(a)));
       return;
     }
   }
-  if (last.known && d.odo.mm > last.mm && d.odo.mm - last.mm > (live() ? kSameMm : kJump))
+  if (last.known && odometer == book_.odometer_now(car) && d.odo.mm > last.mm &&
+      d.odo.mm - last.mm > (live() ? kSameMm : kJump))
     snprintf(out, size,
              live() ? "Check this: the car itself says %s."
                     : "Check this: much higher than the last known %s.",

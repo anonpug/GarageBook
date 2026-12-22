@@ -12,7 +12,7 @@
 
 namespace garage {
 
-static const uint16_t kSchema = 4;
+static const uint16_t kSchema = 5;
 /* The most any version writes. */
 static const size_t kMaxFile = 512 * 1024;
 

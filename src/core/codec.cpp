@@ -10,7 +10,7 @@ const uint8_t kMagic[8] = {'G', 'B', 'O', 'O', 'K', '\r', '\n', 0x1a};
 /* Magic, schema, a zero word, the file's length, the generation. */
 const size_t kHeader = 8 + 2 + 2 + 4 + 8;
 const size_t kFixed = 4 * 3 + 3 + (1 + 1 + 1 + 1 + 8 + 2 + 1);
-const size_t kProfileBytes = 1 + 9 + 5 + 1 + 4;
+const size_t kProfileBytes = 1 + 9 + 5 + 1 + 4 + 4;
 const size_t kScheduleBytes = 2 + 1 + 1 + 1 + 8 + 2 + 8 + 2;
 const size_t kPartBytes = 4 + 1 + 1 + 1 + 1;
 const size_t kEventBytes = 4 * 4 + 9 + 5 + 5;
@@ -74,7 +74,8 @@ struct Reader {
 /* Schema 1 knew only mileages entered by hand. Schema 2 took the car's without
  * the owner's check: such a mileage is dropped, the car gives it again. Before
  * schema 4 a book did not say which record raised a mileage: what it says then
- * stands for itself. */
+ * stands for itself. Before schema 5 it did not say which of the car's mileages
+ * were compared with the cluster: all of them, if the owner has done that. */
 bool body(Reader& r, uint16_t schema, Book* book) {
   Config& c = book->config;
   c.next_event = r.u32();
@@ -99,6 +100,7 @@ bool body(Reader& r, uint16_t schema, Book* book) {
     p.own_date = r.date();
     if (schema >= 2) p.own_source = r.u8();
     p.own_from = schema >= 4 ? r.u32() : c.next_event;
+    p.car_from = schema >= 5 ? r.u32() : c.checked ? 1 : c.next_event;
     if (schema == 2 && p.own_source == kFromCar) {
       p.own = Reading::none();
       p.own_date = Date::none();
@@ -148,7 +150,7 @@ bool body(Reader& r, uint16_t schema, Book* book) {
     e.action = r.u8();
     e.source = r.u8();
     e.link_kind = r.u8();
-    if (!r.ok || !book->append_stored(e)) return false;
+    if (!r.ok || (schema < 5 && e.kind == kOdometerEvent) || !book->append_stored(e)) return false;
   }
   for (unsigned i = 0; i < kMaxProfiles; ++i) book->work_out_odometer(static_cast<uint8_t>(i));
   return r.ok && r.p == r.end;
@@ -206,6 +208,7 @@ size_t encode(const Book& book, uint8_t* out, size_t room) {
     w.date(c.profiles[i].own_date);
     w.u8(c.profiles[i].own_source);
     w.u32(c.profiles[i].own_from);
+    w.u32(c.profiles[i].car_from);
   }
   w.u32(c.schedule_count);
   for (uint32_t i = 0; i < c.schedule_count; ++i) {

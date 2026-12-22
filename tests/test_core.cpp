@@ -8,6 +8,8 @@
 #include "app/car.hpp"
 #include "app/standstill.hpp"
 #include "app/today.hpp"
+#include "beta1_jobs.hpp"
+#include "beta3_book.hpp"
 #include "check.hpp"
 #include "core/book.hpp"
 #include "core/codec.hpp"
@@ -320,7 +322,7 @@ static std::vector<uint8_t> bytes_of(const Book& b) {
 }
 
 /* A book from random valid and invalid actions. */
-static void fill(Book& b, unsigned events) {
+static void fill(Book& b, unsigned events, bool swaps = true) {
   b.config.profiles[1].used = true;
   unsigned tries = 0;
   while (b.event_count() < events && ++tries < events * 20) {
@@ -330,7 +332,10 @@ static void fill(Book& b, unsigned events) {
     const Date date =
         roll(4) ? Date::at(ymd(2015, 1, 1) + static_cast<int32_t>(roll(4300))) : Date::none();
     const uint32_t kind = roll(10);
-    if (kind < 6) {
+    if (swaps && !roll(60)) {
+      b.replace_odometer(mi(static_cast<int32_t>(roll(200000))), date,
+                         static_cast<uint8_t>(roll(2) ? kFromCar : kFromOwner));
+    } else if (kind < 6) {
       add(b, catalog_at(roll(static_cast<uint32_t>(catalog_count()))).id,
           static_cast<Action>(roll(kActions)), odo, date);
     } else if (kind < 7 && b.config.part_count < kMaxParts) {
@@ -346,10 +351,10 @@ static void fill(Book& b, unsigned events) {
   }
 }
 
-/* The profiles' last field came with schema 4. */
+/* The profiles' last two fields came with schemas 4 and 5. */
 static void without_own_from(std::vector<uint8_t>* v) {
   for (unsigned p = kMaxProfiles; p-- > 0;)
-    v->erase(v->begin() + 55 + 20 * p + 16, v->begin() + 55 + 20 * p + 20);
+    v->erase(v->begin() + 55 + 24 * p + 16, v->begin() + 55 + 24 * p + 24);
 }
 
 static void files() {
@@ -357,7 +362,10 @@ static void files() {
   CHECK(a.init() && b.init());
   for (int n = 0; n < 60; ++n) {
     a.clear();
+    a.config.here = 0;
     fill(a, 1 + roll(300));
+    a.config.profiles[0].car_from = 1 + roll(a.config.next_event);
+    a.work_out_odometer(0);
     const std::vector<uint8_t> v = bytes_of(a);
     CHECK(decode(&v[0], v.size(), &b) == kDecoded);
     CHECK(bytes_of(b) == v && b.event_count() == a.event_count());
@@ -369,7 +377,7 @@ static void files() {
   }
   // G15: cut short, or any bit changed.
   a.clear();
-  fill(a, 25);
+  fill(a, 25, false);  // as an old version could have it, too
   std::vector<uint8_t> v = bytes_of(a);
   for (size_t n = 0; n < v.size(); ++n) CHECK(decode(&v[0], n, &b) == kCorrupt && !b.event_count());
   for (size_t n = 0; n < v.size() * 8; ++n) {
@@ -517,9 +525,26 @@ static void car() {
   CHECK(o.reading().mm == 139100 * kMmPerKm);
   o.sample("{\"odometer\":139102}");
   CHECK(o.reading().mm == 139102 * kMmPerKm);
+  // Values that come and go, or never agree, do not keep an old total alive.
+  for (int way = 0; way < 2; ++way) {
+    o.sample("{\"odometer\":139102}"), o.sample("{\"odometer\":139102}");
+    CHECK(o.reading().known);
+    for (int i = 0; i < 6; ++i) {
+      char text[40];
+      snprintf(text, sizeof(text), "{\"odometer\":%d}", way ? 139200 + 100 * i : 139104);
+      o.sample(!way && i % 2 == 0 ? NULL : text);
+      CHECK(o.reading().known == (i < 4));
+    }
+  }
+  // But now and then one that is missing does no harm.
+  for (int i = 0; i < 40; ++i) {
+    o.sample(i % 3 == 2 ? NULL : "{\"odometer\":139110}");
+    CHECK(i < 1 || o.reading().known);
+  }
   o.forget();
   CHECK(!o.reading().known);
-  CHECK(parse_gear("{\"gear\":3}") == kInPark && parse_gear("{\"gear\":2}") == kNotInPark &&
+  CHECK(parse_gear("{\"gear\":3}") == kInPark && parse_gear("{\"gear\":2}") == kInGear &&
+        parse_gear("{\"gear\":1}") == kInNeutral && parse_gear("{\"gear\":5}") == kInGear &&
         parse_gear(NULL) == kGearUnknown && parse_gear("{\"gear\":30}") == kGearUnknown &&
         parse_gear("{\"gear\":15}") == kGearUnknown);
   s.forget();
@@ -549,12 +574,15 @@ static void car() {
   // G06: the clock is believed only when it fits what is known.
   Book b;
   CHECK(b.init());
-  CHECK(!believe_today(0, b).known && !believe_today(ymd(2020, 1, 1), b).known);
-  CHECK(!believe_today(ymd(2090, 1, 1), b).known && believe_today(ymd(2026, 12, 22), b).known);
+  CHECK(!believe_today(0, b, b.config.active).known &&
+        !believe_today(ymd(2020, 1, 1), b, b.config.active).known);
+  CHECK(!believe_today(ymd(2090, 1, 1), b, b.config.active).known &&
+        believe_today(ymd(2026, 12, 22), b, b.config.active).known);
   CHECK(add(b, 1, kServiced, Reading::none(), Date::at(ymd(2027, 5, 1))) == kApplied);
-  CHECK(!believe_today(ymd(2027, 4, 1), b).known && believe_today(ymd(2027, 4, 30), b).known);
+  CHECK(!believe_today(ymd(2027, 4, 1), b, b.config.active).known &&
+        believe_today(ymd(2027, 4, 30), b, b.config.active).known);
   b.config.profiles[1].used = true, b.config.active = 1;
-  CHECK(believe_today(ymd(2027, 4, 1), b).known);  // another car's book
+  CHECK(believe_today(ymd(2027, 4, 1), b, b.config.active).known);  // another car's book
 }
 
 /* Which job was the last, when dates or mileages are missing. */
@@ -574,7 +602,8 @@ static void last_job() {
       {{90000, 60}, {90100, 60}, {-1, 60}},    // one day
   };
   static const int32_t kBase[] = {90000, 90000, 90000, 90000, 90000, -1, 90100};
-  static const bool kUnsure[] = {true, true, false, false, false, true, false};
+  // The last case: of that one day only the distance is in doubt.
+  static const bool kUnsure[] = {true, true, false, false, false, true, true};
   for (unsigned c = 0; c < sizeof(kCases) / sizeof(*kCases); ++c) {
     Book b;
     CHECK(b.init());
@@ -607,9 +636,9 @@ static void last_job() {
       CHECK(add(b, 1, kServiced, Reading::at(mi(miles)), Date::at(d0 + when)) == kApplied);
       if (when > best_day || (when == best_day && miles > best)) best_day = when, best = miles;
     }
-    bool unsure = true;
-    const Event* e = b.last_service(0, 1, 0xff, &unsure);
-    CHECK(!unsure && e->odo.mm == mi(best) && e->date.day == d0 + best_day);
+    unsigned doubt = 1;
+    const Event* e = b.last_service(0, 1, 0xff, &doubt);
+    CHECK(!doubt && e->odo.mm == mi(best) && e->date.day == d0 + best_day);
   }
 }
 
@@ -705,6 +734,183 @@ static void where_from() {
   }
 }
 
+/* Two jobs of one day, one without a mileage. */
+static void same_day() {
+  const int32_t d0 = ymd(2025, 11, 30);
+  for (int blank_first = 0; blank_first < 2; ++blank_first) {
+    Book b;
+    CHECK(b.init());
+    for (int i = 0; i < 2; ++i)
+      CHECK(add(b, 1, kServiced,
+                (i == 0) == (blank_first == 1) ? Reading::none() : Reading::at(mi(90000)),
+                Date::at(d0)) == kApplied);
+    Schedule* s = b.schedule(0, 1);
+    s->every = mi(5000);
+    const Date today = Date::at(d0 + 60);
+    CHECK(b.confirm_odometer(mi(95050), today));
+    DueInfo d = b.due(*s, today);  // the other may have been 60 miles later
+    CHECK(d.status == kUnknown && d.unsure && d.last_unsure && !d.has_distance && d.partial);
+    CHECK(d.base->odo.mm == mi(90000));
+    CHECK(b.confirm_odometer(mi(93000), today));
+    CHECK(b.due(*s, today).status == kNotDue);
+    CHECK(b.confirm_odometer(mi(97000), today));  // no day is that long
+    CHECK(b.due(*s, today).status == kOverdue);
+    // The date is certain all the same.
+    CHECK(b.confirm_odometer(mi(95050), today));
+    s->months = 1;
+    d = b.due(*s, today);
+    CHECK(d.status == kOverdue && d.has_days && !d.has_distance && d.partial);
+    s->every = 0;
+    d = b.due(*s, today);
+    CHECK(d.status == kOverdue && !d.unsure);
+    // Corrected with its mileage: nothing is left to doubt.
+    s->every = mi(5000);
+    CHECK(add(b, 1, kServiced, Reading::at(mi(90100)), Date::at(d0), blank_first ? 1 : 2,
+              kCorrects) == kApplied);
+    d = b.due(*b.schedule(0, 1), today);
+    CHECK(!d.unsure && !d.last_unsure && d.due_at == mi(95100));
+  }
+  // A date only and a mileage only: neither can be called the later one.
+  for (int first = 0; first < 2; ++first) {
+    Book b;
+    CHECK(b.init());
+    for (int i = 0; i < 2; ++i)
+      CHECK((i == first ? add(b, 1, kServiced, Reading::none(), Date::at(d0))
+                        : add(b, 1, kServiced, Reading::at(mi(90000)), Date::none())) == kApplied);
+    Schedule* s = b.schedule(0, 1);
+    s->months = 1;
+    CHECK(b.due(*s, Date::at(d0 + 10)).unsure);
+    CHECK(b.due(*s, Date::at(d0 + 60)).status == kUnknown);
+  }
+}
+
+/* A record's date is corrected: that says nothing about the mileage now. */
+static void later_check() {
+  const Date day = Date::at(ymd(2026, 12, 1));
+  Book b, c;
+  CHECK(b.init() && c.init());
+  CHECK(add(b, 1, kServiced, Reading::at(mi(80000)), day) == kApplied);
+  CHECK(b.config.profiles[0].odo.mm == mi(80000));
+  CHECK(b.confirm_odometer(mi(50000), day));
+  const Config before = b.config;
+  CHECK(add(b, 1, kServiced, Reading::at(mi(80000)), Date::at(day.day - 40), 1, kCorrects) ==
+        kApplied);
+  CHECK(b.config.profiles[0].odo.mm == mi(50000) && !b.may_raise(1));
+  // Not by a correction of the correction either, nor after a restart.
+  CHECK(add(b, 1, kServiced, Reading::at(mi(81000)), Date::at(day.day - 41), 2, kCorrects) ==
+        kApplied);
+  CHECK(b.config.profiles[0].odo.mm == mi(50000));
+  const std::vector<uint8_t> v = bytes_of(b);
+  CHECK(decode(&v[0], v.size(), &c) == kDecoded && c.config.profiles[0].odo.mm == mi(50000));
+  b.roll_back(before, 1);
+  CHECK(b.config.profiles[0].odo.mm == mi(50000) && b.current(0));
+  // A new job still moves it on.
+  CHECK(add(b, 1, kServiced, Reading::at(mi(50500)), day) == kApplied);
+  CHECK(b.config.profiles[0].odo.mm == mi(50500));
+}
+
+/* The odometer is replaced: old and new mileages are never compared. */
+static void new_odometer() {
+  const int32_t d0 = ymd(2026, 3, 1);
+  Book b;
+  CHECK(b.init());
+  CHECK(!b.has_mileages());
+  CHECK(add(b, 1, kServiced, Reading::at(mi(60000)), Date::at(d0)) == kApplied);
+  const uint32_t part = add_part(b, 80, Reading::at(mi(60000)), Date::at(d0));
+  Schedule* s = b.schedule(0, 1);
+  s->every = mi(5000);
+  CHECK(b.confirm_odometer(mi(62000), Date::at(d0 + 30)) && b.has_mileages());
+  CHECK(b.due(*s, Date::none()).status == kNotDue && b.usage(*b.part(part)).distance == mi(2000));
+  const Config before = b.config;
+  const uint32_t count = b.event_count();
+  CHECK(b.replace_odometer(mi(100), Date::at(d0 + 31), kFromOwner) == kApplied);
+  CHECK(b.config.profiles[0].odo.mm == mi(100) && b.odometer_now(0) == 1);
+  // As the new one passes the old job's mileage nothing comes back.
+  static const int32_t kNow[] = {100, 59000, 61000, 70000};
+  for (unsigned i = 0; i < 4; ++i) {
+    CHECK(b.confirm_odometer(mi(kNow[i]), Date::at(d0 + 40)));
+    const DueInfo d = b.due(*s, Date::none());
+    CHECK(d.status == kUnknown && d.replaced && !d.has_distance && !d.has_due_at);
+    const Usage u = b.usage(*b.part(part));
+    CHECK(!u.complete && u.any_distance && u.distance == mi(kNow[i] - 100) && !u.clash);
+  }
+  // Written down later, but of a day before: the old count, and no mileage of now.
+  CHECK(add(b, 16, kServiced, Reading::at(mi(90000)), Date::at(d0 + 5)) == kApplied);
+  CHECK(b.config.profiles[0].odo.mm == mi(70000));
+  // The months go on as before, and the next job counts by the new one.
+  s = b.schedule(0, 1);
+  s->months = 12;
+  CHECK(b.due(*s, Date::at(d0 + 50)).has_days);
+  CHECK(add(b, 1, kServiced, Reading::at(mi(70000)), Date::at(d0 + 50)) == kApplied);
+  CHECK(b.due(*b.schedule(0, 1), Date::at(d0 + 50)).left == mi(5000));
+  // The part comes off: at least what the new one counted.
+  CHECK(add(b, part, kRemoved, Reading::at(mi(71000)), Date::at(d0 + 60), 0, kNoLink, kPartEvent) ==
+        kApplied);
+  Usage u = b.usage(*b.part(part));
+  CHECK(!u.complete && u.distance == mi(70900) && !u.clash);
+  // Kept in the file; voided, everything is one count again.
+  Book c;
+  CHECK(c.init());
+  const std::vector<uint8_t> v = bytes_of(b);
+  CHECK(decode(&v[0], v.size(), &c) == kDecoded && c.odometer_now(0) == 1 && bytes_of(c) == v);
+  const uint32_t swap = b.event(count).id;
+  CHECK(add(b, 0, kReplaced, Reading::at(mi(5)), Date::none(), swap, kCorrects, kOdometerEvent) ==
+        kRefused);
+  CHECK(add(b, 0, kReplaced, Reading::at(mi(100)), Date::none(), swap, kVoids, kOdometerEvent) ==
+        kApplied);
+  CHECK(b.odometer_now(0) == 0 && b.usage(*b.part(part)).distance == mi(11000));
+  // A save that failed.
+  b.roll_back(before, count);
+  CHECK(b.odometer_now(0) == 0 && b.config.profiles[0].odo.mm == mi(62000));
+  CHECK(b.due(*b.schedule(0, 1), Date::none()).status == kNotDue);
+  for (unsigned i = 0; i < kMaxSwaps; ++i)
+    CHECK(b.replace_odometer(mi(100), Date::none(), kFromOwner) == kApplied);
+  CHECK(b.replace_odometer(mi(100), Date::none(), kFromOwner) == kRefused);
+  CHECK(b.odometer_now(0) == kMaxSwaps);
+}
+
+/* Books of the betas, whose jobs carry mileages the car gave. */
+static void old_car_mileages() {
+  Book b;
+  CHECK(b.init());
+  const Date today = Date::at(ymd(2026, 12, 22));
+  // beta.1 never had them compared.
+  CHECK(decode(kBeta1Jobs, sizeof(kBeta1Jobs), &b) == kDecoded && b.event_count() == 4);
+  CHECK(b.event(0).source == kFromCar && b.event(0).odo.mm == 132770 * kMmPerKm);  // kept
+  CHECK(!b.config.profiles[0].odo.known);
+  CHECK(b.confirm_odometer(mi(90000), today));
+  DueInfo d = b.due(*b.schedule(0, 1), today);
+  CHECK(d.uncompared && !d.has_distance && d.has_days && d.status == kUnknown);
+  CHECK(!b.usage(b.config.parts[0]).any_distance);
+  Mm since;
+  CHECK(!b.driven_since(0, &since) && b.driven_since(2, &since));  // typed ones count
+  // A new date alone does not make the mileage a compared one; a typed one does.
+  Txn t = b.begin();
+  t.count = 1;
+  t.items[0].kind = kServiceEvent, t.items[0].item = 1, t.items[0].action = kServiced;
+  t.items[0].link = 1, t.items[0].link_kind = kCorrects, t.items[0].source = kFromCar;
+  t.items[0].odo = b.event(0).odo, t.items[0].date = Date::at(ymd(2026, 9, 4));
+  const Config before = b.config;
+  CHECK(b.apply(t) == kApplied && b.due(*b.schedule(0, 1), today).uncompared);
+  b.roll_back(before, 4);
+  t.items[0].source = kFromOwner;
+  CHECK(b.apply(t) == kApplied && !b.due(*b.schedule(0, 1), today).uncompared);
+  b.roll_back(before, 4);
+  // Kept across a restart, until the owner compares: then all of them count.
+  const std::vector<uint8_t> v = bytes_of(b);
+  CHECK(decode(&v[0], v.size(), &b) == kDecoded && b.due(*b.schedule(0, 1), today).uncompared);
+  CHECK(b.check_odometer(139100 * kMmPerKm, today));
+  d = b.due(*b.schedule(0, 1), today);
+  CHECK(!d.uncompared && d.has_distance && b.usage(b.config.parts[0]).complete);
+  CHECK(b.usage(b.config.parts[0]).distance == 6330 * kMmPerKm);
+  // beta.3 had: nothing to ask, and the same distances.
+  CHECK(decode(kBeta3Book, sizeof(kBeta3Book), &b) == kDecoded && b.event_count() == 4);
+  CHECK(b.config.checked && b.config.profiles[0].odo.mm == 139100 * kMmPerKm);
+  d = b.due(*b.schedule(0, 1), today);
+  CHECK(!d.uncompared && !d.unsure && d.status == kNotDue && d.left == mi(5000) - 6330 * kMmPerKm);
+  CHECK(b.usage(b.config.parts[0]).complete);
+}
+
 int main() {
   dates();
   distances();
@@ -715,6 +921,10 @@ int main() {
   parts();
   overlaps();
   where_from();
+  same_day();
+  later_check();
+  new_odometer();
+  old_car_mileages();
   files();
   car();
   printf("core: %u checks passed\n", checks_made);

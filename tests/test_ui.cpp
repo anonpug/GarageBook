@@ -5,7 +5,9 @@
 
 #include "app/standstill.hpp"
 #include "beta1_book.hpp"
+#include "beta1_jobs.hpp"
 #include "beta2_book.hpp"
+#include "beta3_book.hpp"
 #include "check.hpp"
 #include "core/codec.hpp"
 #include "fake_disk.hpp"
@@ -26,8 +28,8 @@ struct Car {
   uint64_t now;
   Motion motion;
   int32_t today;
-  bool park, drive;  // what the gearbox says; neither: nothing
-  int32_t km;        // the car's own odometer; 0: it gives none
+  bool park, drive, neutral;  // what the gearbox says; none: nothing
+  int32_t km;                 // the car's own odometer; 0: it gives none
 
   Car()
       : store(NULL),
@@ -37,6 +39,7 @@ struct Car {
         today(day(2026, 12, 22)),
         park(false),
         drive(false),
+        neutral(false),
         km(0) {
     boot();
   }
@@ -53,9 +56,10 @@ struct Car {
     pass();
   }
   void tick() {
-    n->car(park    ? kInPark
-           : drive ? kNotInPark
-                   : kGearUnknown,
+    n->car(park      ? kInPark
+           : drive   ? kInGear
+           : neutral ? kInNeutral
+                     : kGearUnknown,
            km ? Reading::at(km * kMmPerKm) : Reading::none());
     n->tick(now, motion, today);
   }
@@ -232,7 +236,8 @@ static void service_job() {
   CHECK(!strcmp(c.v().note, "Not due: 5,000 mi or 5 months left"));
   CHECK(!strcmp(c.v().note2, "Due at 87,500 mi or 06/22/2027"));
   c.home();
-  CHECK(!strcmp(c.v().home.jobs[0].name, "Engine oil") && !strcmp(c.v().status, "Nothing due"));
+  CHECK(!strcmp(c.v().home.jobs[0].name, "Engine oil") &&
+        !strcmp(c.v().status, "Nothing due at 82,500 mi"));
   CHECK(!strcmp(c.v().home.jobs[0].left, "5,000 mi or 5 months left") &&
         c.v().home.jobs[0].used <= 10);
   CHECK(!strcmp(c.v().home.last[0], "Engine oil") && !strcmp(c.v().home.last[2], "0 mi ago"));
@@ -691,31 +696,348 @@ static void no_clock() {
   CHECK(!strcmp(c.row("Mileage then").value, "Set") && !c.row("Review").enabled);
 }
 
-/* A gearbox that has said Park is believed when it says something else. */
+/* In a gear nothing can be edited; in Neutral only with a manual gearbox. */
 static void not_in_park() {
   Car c;
   c.setup(60000);
   c.motion = kMoving, c.pass(), c.motion = kStandingStill;  // "It is parked" is over
   c.drive = true;
   c.pass();
+  CHECK(c.v().locked && strstr(c.v().footer, "In gear: read only"));
   c.press("Settings");
   CHECK(c.find("Units"));
   c.key(kPress);
+  c.toast("Locked: a gear is engaged");
+  CHECK(!c.v().dialog.shown);
+  c.drive = false, c.neutral = true;
+  c.pass();
+  CHECK(!c.v().locked && c.find("Units"));
+  c.key(kPress);
   CHECK(c.v().dialog.shown);  // it may be a manual gearbox: asked
+  c.key(kTurnRight);
+  c.key(kPress);
+  c.key(kPress);
+  CHECK(!c.v().dialog.shown);
+  c.neutral = false, c.drive = true, c.pass();  // the owner's word is over with it
+  c.drive = false, c.neutral = true, c.pass();
+  c.key(kPress);
+  CHECK(c.v().dialog.shown);
   c.key(kBackKey);
-  c.park = true, c.pass();
+  c.neutral = false, c.park = true, c.pass();
   CHECK(c.find("Units"));
   c.key(kPress);
   CHECK(!c.v().dialog.shown);
-  c.park = false, c.pass();
-  CHECK(c.find("Units"));
-  c.key(kPress);
-  c.toast("Locked: put the car in Park");
-  CHECK(!c.v().dialog.shown);
+  c.park = false;
+  for (int i = 0; i < 2; ++i) {
+    c.neutral = i == 0, c.drive = i == 1, c.pass();
+    CHECK(c.find("Units"));
+    c.key(kPress);
+    c.toast("Locked: put the car in Park");
+    CHECK(!c.v().dialog.shown && c.v().locked);
+  }
   c.drive = false, c.pass();  // the gearbox says nothing: asked again
   CHECK(c.find("Units"));
   c.key(kPress);
   CHECK(c.v().dialog.shown);
+  // It is in gear by the time the question is answered.
+  c.drive = true;
+  c.n->key(kPress);
+  c.pass();
+  CHECK(!c.v().dialog.shown);
+}
+
+/* Logs one job of today at `miles` from the dashboard, and goes back there. */
+static void log_job(Car& c, const char* name, int32_t miles) {
+  c.press("Log a job");
+  c.press(name);
+  if (miles) {
+    c.press("Mileage then");
+    c.number(miles);
+  } else {
+    CHECK(c.find("Review"));
+  }
+  c.key(kPress);
+  c.press("Save");
+  c.home();
+}
+static void every(Car& c, const char* name, const char* distance) {
+  c.press("Schedule");
+  c.press(name);
+  c.press("Every distance");
+  c.press(distance);
+  c.home();
+}
+
+/* Another cluster is fitted: asked once, and the old records are set apart. */
+static void replaced() {
+  for (int way = 0; way < 3; ++way) {
+    Car c;
+    c.km = 139100;
+    c.pass();
+    c.setup(0);
+    every(c, "Engine oil", "5,000 mi");
+    log_job(c, "Engine oil", 0);
+    CHECK(!strcmp(c.v().status, "Nothing due"));
+    c.km = 5000;
+    c.pass();
+    c.press("Odometer");
+    c.press("It matches the cluster");
+    CHECK(!strcmp(c.v().dialog.title, "Was the odometer replaced?"));
+    CHECK(!strcmp(c.v().dialog.buttons[0], "No"));
+    if (way == 2) {  // BACK is no answer
+      c.key(kBackKey);
+      CHECK(!c.n->live() && c.n->unchecked() && c.n->book().event_count() == 1);
+      continue;
+    }
+    if (way == 0)
+      c.yes();
+    else
+      c.key(kPress);
+    CHECK(c.n->live() && !strcmp(c.v().odo, "3,107 mi"));
+    CHECK(c.n->book().event_count() == (way == 0 ? 2u : 1u));
+    c.home();
+    c.boot();  // written at once
+    c.km = 5001, c.pass();
+    CHECK(c.n->live() && c.n->book().odometer_now(0) == (way == 0 ? 1u : 0u));
+    // Years later the new one says as much as the old one did.
+    for (int i = 0; i < 3; ++i) c.today += 100, c.km += 45000, c.pass();
+    CHECK(c.n->live());
+    if (way == 1) {
+      CHECK(strstr(c.v().home.jobs[0].left, " mi left"));
+      continue;
+    }
+    CHECK(!strcmp(c.v().home.jobs[0].left, "Odometer was replaced"));
+    CHECK(!strcmp(c.v().home.last[2], "86,433 mi"));  // not "ago"
+    c.press("History");
+    c.press("Odometer");
+    CHECK(!strcmp(c.v().rows[0].value, "Replaced") && !c.find("Correct it"));
+    c.press("Void it");  // it was not: one count again
+    c.yes();
+    c.toast("Saved");
+    c.home();
+    CHECK(c.n->live() && strstr(c.v().home.jobs[0].left, " mi left"));
+  }
+  // By hand.
+  Car c;
+  c.setup(60000);
+  every(c, "Engine oil", "5,000 mi");
+  log_job(c, "Engine oil", 60000);
+  c.press("Odometer");
+  c.press("Enter it by hand");
+  c.number(100);
+  CHECK(!strcmp(c.v().dialog.title, "Lower than before?"));
+  c.yes();
+  CHECK(!strcmp(c.v().dialog.title, "Was the odometer replaced?"));
+  c.yes();
+  CHECK(!strcmp(c.v().odo, "100 mi"));
+  c.home();
+  CHECK(c.n->book().odometer_now(0) == 1);
+  c.boot();
+  CHECK(!strcmp(c.v().odo, "100 mi") && c.n->book().event_count() == 2);
+}
+
+/* The car stops giving its mileage while a job is entered. */
+static void lost_in_form() {
+  Car c;
+  c.km = 139100;
+  c.pass();
+  c.setup(0);
+  c.press("Log a job");
+  c.press("Engine oil");
+  CHECK(!strcmp(c.row("Mileage then").value, "86,433 mi") && !strstr(c.v().card.text, "check"));
+  c.km = 0;
+  c.pass();
+  CHECK(strstr(c.v().card.text, "gives no mileage any more: check this one"));
+  c.press("Review");
+  CHECK(strstr(c.v().card.text, "gives no mileage any more: check this one"));
+}
+
+/* Where distances come from is told on each page once it is not the car now. */
+static void as_of_when() {
+  Car c;
+  c.km = 139100;
+  c.pass();
+  c.setup(0);
+  every(c, "Engine oil", "5,000 mi");
+  log_job(c, "Engine oil", 0);
+  char text[80];
+  CHECK(!strcmp(c.v().status, "Nothing due") && !*c.n->mileage_of(text, sizeof(text)));
+  c.press("Schedule");
+  CHECK(c.find("Engine oil") && !c.v().card.text[0]);
+  c.home();
+  c.km = 0;  // the same day
+  c.pass();
+  CHECK(!strcmp(c.v().status, "Nothing due at 86,433 mi"));
+  CHECK(!strcmp(c.n->mileage_of(text, sizeof(text)), "86,433 mi, read from the car 12/22/2026"));
+  c.press("Schedule");
+  CHECK(strstr(c.v().note, "from 86,433 mi, read from the car 12/22/2026"));
+  CHECK(c.find("Engine oil"));
+  CHECK(!strcmp(c.v().card.text, "Distance as of 86,433 mi, 12/22/2026."));
+  c.home();
+  c.today += 1, c.pass();
+  CHECK(!strcmp(c.v().status, "Nothing due as of 12/22/2026"));
+  c.today = 0, c.pass();
+  CHECK(!strcmp(c.v().status, "Nothing due at 86,433 mi"));
+  // Soon by the distance, while the months cannot be told.
+  c.today = day(2026, 12, 22);
+  c.km = 139100, c.pass();
+  for (int i = 0; i < 3; ++i) c.km += 2450, c.pass();
+  CHECK(c.n->live());
+  c.press("Schedule");
+  c.press("Engine oil");
+  c.press("Every months");
+  c.press("6 months");
+  c.home();
+  CHECK(!strcmp(c.v().status, "1 due soon"));
+  c.today = 0, c.pass();
+  CHECK(!strcmp(c.v().status, "1 due soon, 1 may be sooner"));
+}
+
+/* The list is sorted anew under the knob: it stays on its job. */
+static void sorted_anew() {
+  Car c;
+  c.setup(60000);
+  every(c, "Engine oil", "10,000 mi");
+  every(c, "Oil filter", "15,000 mi");
+  c.press("Schedule");
+  c.press("Oil filter");
+  c.press("Every months");
+  c.press("6 months");
+  c.home();
+  log_job(c, "Engine oil", 60000);
+  log_job(c, "Oil filter", 60000);
+  c.press("Schedule");
+  CHECK(c.find("Oil filter"));
+  const uint32_t before = c.v().focus;
+  // On the dashboard as well, and on a page that is only come back to.
+  for (int way = 0; way < 3; ++way) {
+    c.today = day(2026, 12, 22), c.pass();
+    c.home();
+    if (way == 1) {
+      CHECK(c.find("Oil filter"));
+      CHECK(c.v().focus == kFirstJobSlot + 1 || c.v().focus == kFirstJobSlot);
+    } else {
+      c.press("Schedule");
+      CHECK(c.find("Oil filter"));
+    }
+    const uint32_t was = c.v().focus;
+    if (way == 2) c.key(kPress);
+    c.today = day(2027, 6, 21), c.pass();  // the filter is due by its months
+    if (way == 2) c.key(kBackKey);
+    if (way == 1) {
+      CHECK(c.v().focus == kFirstJobSlot && !strcmp(c.v().home.jobs[0].name, "Oil filter"));
+    } else {
+      CHECK(!strcmp(c.v().rows[c.v().focus - c.v().row_first].text, "Oil filter"));
+      CHECK(c.v().focus <= was && !strcmp(c.v().rows[1].text, "Oil filter"));
+    }
+    c.key(kPress);
+    c.at("Oil filter");
+  }
+  CHECK(before >= 1);
+}
+
+/* Another car's book is looked at while this car drives on. */
+static void other_car() {
+  Car c;
+  c.km = 139100;
+  c.pass();
+  c.setup(0);
+  c.press("Settings");
+  c.press("Vehicles");
+  c.press("Add a vehicle");
+  c.yes();
+  // A record of a later day in car 2, made while the clock was ahead.
+  c.today += 400, c.pass();
+  log_job(c, "Engine oil", 1000);
+  c.today -= 399, c.km += 40, c.pass();
+  CHECK(!c.n->today().known);
+  const Profile& p = c.n->book().config.profiles[0];
+  CHECK(p.odo.mm == 139140 * kMmPerKm && p.odo_date.known && p.odo_date.day == day(2026, 12, 23));
+}
+
+/* Jobs that 0.1.0-beta.1 took from a car nobody had compared. */
+static void old_jobs() {
+  Car c;
+  c.disk.files.clear();
+  c.disk.files["garagebook.dat"] =
+      std::vector<uint8_t>(kBeta1Jobs, kBeta1Jobs + sizeof(kBeta1Jobs));
+  c.boot();
+  CHECK(c.n->book().event_count() == 4);
+  c.km = 139100, c.pass();
+  // The owner finds another number: the car is not believed, nor what it gave.
+  c.press("Odometer");
+  c.press("Enter it by hand");
+  c.number(90000);
+  c.home();
+  CHECK(!c.n->live() && !strstr(c.v().home.jobs[0].left, " mi"));
+  c.press("Schedule");
+  CHECK(c.find("Engine oil") && strstr(c.v().card.text, "never compared"));
+  c.home();
+  c.boot();
+  CHECK(!strstr(c.v().home.jobs[0].left, " mi"));
+  // Compared after all.
+  c.press("Odometer");
+  c.press("Read from the car");
+  c.press("It matches the cluster");
+  if (c.v().dialog.shown) c.key(kPress);
+  c.home();
+  CHECK(c.n->live() && strstr(c.v().home.jobs[0].left, "1,066 mi"));
+}
+
+/* An update over 0.1.0-beta.3: nothing is asked, nothing is different. */
+static void update_from_beta3() {
+  Car c;
+  c.disk.files.clear();
+  c.disk.files["garagebook.dat"] =
+      std::vector<uint8_t>(kBeta3Book, kBeta3Book + sizeof(kBeta3Book));
+  c.km = 139100;
+  c.boot();
+  c.pass();
+  CHECK(c.n->loaded() == kLoadedBook && c.v().layout == kHomeLayout);
+  CHECK(c.n->live() && !c.v().toast[0] && !c.v().dialog.shown);
+  CHECK(!strcmp(c.v().odo, "86,433 mi") && strstr(c.v().home.jobs[0].left, "1,066 mi"));
+  CHECK(!strstr(c.v().status, "unknown"));
+  std::vector<Event> old;
+  for (uint32_t i = 0; i < 4; ++i) old.push_back(c.n->book().event(i));
+  c.km += 30, c.pass();
+  log_job(c, "Engine oil", 0);
+  CHECK(c.disk.files["garagebook.dat"][8] == kSchema);
+  CHECK(c.disk.files["garagebook-previous.dat"][8] == 4);
+  c.boot();
+  c.pass();
+  CHECK(c.n->live() && c.n->book().event_count() == 5);
+  for (uint32_t i = 0; i < 4; ++i)
+    CHECK(!memcmp(&old[i], &c.n->book().event(i), sizeof(uint32_t) * 4) &&
+          old[i].odo.mm == c.n->book().event(i).odo.mm &&
+          old[i].date.day == c.n->book().event(i).date.day);
+}
+
+/* A new date on an old record leaves the mileage as the owner gave it. */
+static void date_only() {
+  Car c;
+  c.setup(60000);
+  log_job(c, "Engine oil", 80000);
+  c.press("Odometer");
+  c.press("Enter it by hand");
+  c.number(50000);
+  c.yes();
+  c.key(kPress);  // not replaced: the old number was wrong
+  c.home();
+  CHECK(!strcmp(c.v().odo, "50,000 mi"));
+  c.press("History");
+  c.press("Engine oil");
+  c.press("Correct it");
+  c.press("Date");
+  c.key(kTurnLeft);
+  while (c.v().picker.button < 0) c.key(kPress);
+  c.key(kPress);
+  c.press("Review");
+  CHECK(strstr(c.v().card.text, "50,000 mi"));
+  c.press("Save");
+  c.toast("Saved");
+  CHECK(!strcmp(c.v().odo, "50,000 mi"));
+  c.boot();
+  CHECK(!strcmp(c.v().odo, "50,000 mi"));
 }
 
 static void unknown_jobs() {
@@ -732,13 +1054,13 @@ static void unknown_jobs() {
   c.key(kPress);
   c.press("Save");
   c.home();
-  CHECK(!strcmp(c.v().status, "Nothing due"));
+  CHECK(!strcmp(c.v().status, "Nothing due at 60,000 mi"));
   c.press("Schedule");
   c.press("Oil filter");
   c.press("Every distance");
   c.press("5,000 mi");
   c.home();
-  CHECK(!strcmp(c.v().status, "No known job is due, 1 unknown"));
+  CHECK(!strcmp(c.v().status, "No known job is due at 60,000 mi, 1 unknown"));
   c.today += 2;
   c.pass();
   c.press("Schedule");
@@ -1126,7 +1448,7 @@ static void walk() {
       else if ((r / 100) % 30 < 8)
         c.km = 0;
       else if ((r / 100) % 30 < 11)
-        c.park = !c.park, c.drive = (r & 1) != 0;
+        c.park = !c.park, c.drive = r % 9 == 0, c.neutral = (r & 1) != 0;
       else
         c.disk.stop = -1;
       const View& v = c.v();
@@ -1190,6 +1512,14 @@ int main() {
   compared_first();
   update_from_beta();
   update_from_beta2();
+  update_from_beta3();
+  old_jobs();
+  replaced();
+  lost_in_form();
+  as_of_when();
+  sorted_anew();
+  other_car();
+  date_only();
   automatic();
   in_park();
   walk();

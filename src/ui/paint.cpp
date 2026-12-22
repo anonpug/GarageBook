@@ -388,7 +388,7 @@ void draw_home(Canvas& c, const View& v, uint32_t accent) {
   draw_odometer(c, v, accent);
 
   c.outlined(kLast, kPanel, kStroke, 2);
-  c.text(842, 238, 382, "LAST JOB", kGrey, f.line, kLeft);
+  c.text(842, 238, 382, v.home.last_unsure ? "LAST KNOWN JOB" : "LAST JOB", kGrey, f.line, kLeft);
   c.icon(842, 283, 32, v.home.last_icon, accent);
   const int x = v.home.last_icon ? 890 : 842;
   c.text(x, 283, 1224 - x, v.home.last[0], kWhite,

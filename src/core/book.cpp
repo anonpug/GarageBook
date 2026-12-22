@@ -44,7 +44,7 @@ void default_settings(Settings* s) {
   s->setup_done = false;
 }
 
-Book::Book() : events_(NULL), state_(NULL), order_(NULL), count_(0) {
+Book::Book() : events_(NULL), state_(NULL), order_(NULL), count_(0), swap_count_(0) {
   memset(&config, 0, sizeof(config));
 }
 Book::~Book() {
@@ -67,10 +67,11 @@ void Book::clear() {
   config.profiles[0].used = true;
   for (unsigned i = 0; i < kMaxProfiles; ++i) {
     config.profiles[i].odo_source = config.profiles[i].own_source = kFromOwner;
-    config.profiles[i].own_from = 1;
+    config.profiles[i].own_from = config.profiles[i].car_from = 1;
   }
   default_settings(&config.settings);
   count_ = 0;
+  swap_count_ = 0;
 }
 
 void Book::swap(Book& other) {
@@ -79,6 +80,8 @@ void Book::swap(Book& other) {
   std::swap(state_, other.state_);
   std::swap(order_, other.order_);
   std::swap(count_, other.count_);
+  std::swap(swaps_, other.swaps_);
+  std::swap(swap_count_, other.swap_count_);
 }
 
 int Book::find_index(uint32_t id) const {
@@ -165,6 +168,9 @@ bool Book::event_ok(const Event& e) const {
     const CatalogEntry* c = e.item <= 0xffff ? catalog_find(static_cast<uint16_t>(e.item)) : NULL;
     return c && e.action < kActions && (c->actions & (1u << e.action));
   }
+  if (e.kind == kOdometerEvent)  // only voided, never corrected
+    return !e.item && e.action == kReplaced && e.odo.known && e.link_kind != kCorrects &&
+           (e.link_kind == kVoids || swap_count_ < kMaxSwaps);
   if (e.kind != kPartEvent) return false;
   const Part* p = part(e.item);
   if (!p || p->profile != e.profile) return false;
@@ -184,6 +190,7 @@ void Book::push(const Event& e) {
   s.replaced_by = 0;
   s.current = e.link_kind != kVoids;
   events_[count_] = e;
+  if (e.kind == kOdometerEvent && e.link_kind == kNoLink) swaps_[swap_count_++] = count_;
   if (e.link_kind != kNoLink) {
     State& old = state_[find_index(e.link)];
     old.current = false;
@@ -213,7 +220,8 @@ bool Book::consistent() const {
   for (unsigned i = 0; i < kMaxProfiles; ++i) {
     const Profile& p = config.profiles[i];
     if (!reading_ok(p.own) || !date_ok(p.own_date) || !p.own_from ||
-        p.own_from > config.next_event || (p.own_source != kFromOwner && p.own_source != kFromCar))
+        p.own_from > config.next_event || !p.car_from || p.car_from > config.next_event ||
+        (p.own_source != kFromOwner && p.own_source != kFromCar))
       return false;
   }
   for (uint32_t i = 0; i < config.schedule_count; ++i) {
@@ -299,7 +307,10 @@ Applied Book::apply(const Txn& txn) {
 void Book::roll_back(const Config& before, uint32_t count) {
   while (count_ > count) {
     const Event& e = events_[--count_];
-    if (e.link_kind == kNoLink) continue;
+    if (e.link_kind == kNoLink) {
+      if (e.kind == kOdometerEvent) --swap_count_;
+      continue;
+    }
     State& old = state_[find_index(e.link)];
     old.current = true;
     old.replaced_by = 0;
@@ -307,51 +318,122 @@ void Book::roll_back(const Config& before, uint32_t count) {
   config = before;
 }
 
+/* How many replacements of the odometer lie before a record of `date` that was
+ * first written at `root`: by the dates, and in the order of writing where they
+ * do not tell. `start`: the first mileage of the last of them. */
+unsigned Book::count_swaps(uint8_t profile, Date date, uint32_t root, Reading* start) const {
+  unsigned n = 0;
+  int last = -1;
+  for (unsigned i = 0; i < swap_count_; ++i) {
+    const uint32_t at = swaps_[i];
+    const Event& e = events_[at];
+    if (e.profile != profile || !state_[at].current) continue;
+    const bool dated = date.known && e.date.known && e.date.day != date.day;
+    if (dated ? e.date.day > date.day : at >= root) continue;
+    ++n;
+    if (last < 0 || !e.date.known || !events_[last].date.known ||
+        e.date.day >= events_[last].date.day)
+      last = static_cast<int>(at);
+  }
+  if (start) *start = last < 0 ? Reading::none() : events_[last].odo;
+  return n;
+}
+unsigned Book::odometer_at(uint32_t index) const {
+  const Event& e = events_[index];
+  return swap_count_ ? count_swaps(e.profile, e.date, state_[index].root, NULL) : 0;
+}
+unsigned Book::odometer_at(uint8_t profile, Date date) const {
+  return count_swaps(profile, date, count_, NULL);
+}
+unsigned Book::odometer_now(uint8_t profile) const {
+  return count_swaps(profile, Date::none(), count_, NULL);
+}
+
+Reading Book::usable(uint32_t index) const {
+  const Event& e = events_[index];
+  return e.source == kFromCar &&
+                 events_[state_[index].root].id < config.profiles[e.profile].car_from
+             ? Reading::none()
+             : e.odo;
+}
+
+bool Book::has_mileages() const {
+  for (uint32_t i = 0; i < count_; ++i)
+    if (state_[i].current && events_[i].profile == config.active && events_[i].odo.known)
+      return true;
+  return false;
+}
+
+bool Book::driven_since(uint32_t index, Mm* out) const {
+  const Event& e = events_[index];
+  const Reading then = usable(index), now = config.profiles[e.profile].odo;
+  if (!then.known || !now.known || now.mm < then.mm ||
+      odometer_at(index) != odometer_now(e.profile))
+    return false;
+  *out = now.mm - then.mm;
+  return true;
+}
+
+bool Latest::further(int a, int b) const {
+  const unsigned x = book_.odometer_at(static_cast<uint32_t>(a)),
+                 y = book_.odometer_at(static_cast<uint32_t>(b));
+  return x != y ? x > y : book_.events_[a].odo.mm > book_.events_[b].odo.mm;
+}
+
 void Latest::add(uint32_t index) {
   const Event& e = book_.events_[index];
   const uint32_t root = book_.state_[index].root;
   const int i = static_cast<int>(index);
   if (e.date.known) {
-    if (e.odo.known) most_ = std::max(most_, e.odo.mm);
+    if (e.odo.known && (most_ < 0 || further(i, most_))) most_ = i;
     if (dated_ < 0) {
       dated_ = i;
       return;
     }
     const Event& d = book_.events_[dated_];
-    const Mm mine = e.odo.known ? e.odo.mm : -1, its = d.odo.known ? d.odo.mm : -1;
-    if (e.date.day != d.date.day ? e.date.day > d.date.day
-        : mine != its            ? mine > its
-                                 : root > book_.state_[dated_].root)
+    if (e.date.day != d.date.day) {
+      if (e.date.day < d.date.day) return;
+      blank_ = false;
+      dated_ = i;
+      return;
+    }
+    const bool newer = root > book_.state_[dated_].root;
+    if (e.odo.known != d.odo.known) blank_ = true;
+    if (e.odo.known != d.odo.known ? e.odo.known
+        : !e.odo.known             ? newer
+        : further(i, dated_)       ? true
+                                   : !further(dated_, i) && newer)
       dated_ = i;
   } else if (e.odo.known) {
-    if (driven_ < 0 || e.odo.mm > book_.events_[driven_].odo.mm ||
-        (e.odo.mm == book_.events_[driven_].odo.mm && root > book_.state_[driven_].root))
+    if (driven_ < 0 || further(i, driven_) ||
+        (!further(driven_, i) && root > book_.state_[driven_].root))
       driven_ = i;
   } else if (bare_ < 0 || root > book_.state_[bare_].root) {
     bare_ = i;
   }
 }
 
-int Latest::get(bool* unsure) const {
+int Latest::get(unsigned* doubt) const {
   int best = dated_;
-  *unsure = false;
-  if (driven_ >= 0 && (dated_ < 0 || book_.events_[driven_].odo.mm > most_)) {
+  *doubt = 0;
+  if (driven_ >= 0 && (most_ < 0 || further(driven_, most_))) {
     if (dated_ < 0 || book_.events_[dated_].odo.known)
       best = driven_;
     else  // nothing to compare the two by
-      *unsure = book_.state_[driven_].root > book_.state_[dated_].root;
+      *doubt = kOrderDoubt;
   }
+  if (best >= 0 && best == dated_ && blank_) *doubt |= kSameDayDoubt;
   if (bare_ >= 0) {
     if (best < 0)
       best = bare_;
     else if (book_.state_[bare_].root > book_.state_[best].root)
-      *unsure = true;
+      *doubt |= kOrderDoubt;
   }
   return best;
 }
 
 const Event* Book::last_service(uint8_t profile, uint16_t item, uint8_t actions,
-                                bool* unsure) const {
+                                unsigned* doubt) const {
   Latest latest(*this);
   for (uint32_t i = 0; i < count_; ++i) {
     const Event& e = events_[i];
@@ -359,17 +441,19 @@ const Event* Book::last_service(uint8_t profile, uint16_t item, uint8_t actions,
         (actions & (1u << e.action)))
       latest.add(i);
   }
-  bool doubt;
-  const int best = latest.get(&doubt);
-  if (unsure) *unsure = doubt;
+  unsigned found;
+  const int best = latest.get(&found);
+  if (doubt) *doubt = found;
   return best < 0 ? NULL : &events_[best];
 }
 
 DueInfo Book::due(const Schedule& s, Date today) const {
   DueInfo d;
   memset(&d, 0, sizeof(d));
-  d.last = last_service(s.profile, s.item, 0xff);
-  d.base = last_service(s.profile, s.item, s.resets, &d.unsure);
+  unsigned last_doubt, doubt;
+  d.last = last_service(s.profile, s.item, 0xff, &last_doubt);
+  d.base = last_service(s.profile, s.item, s.resets, &doubt);
+  d.last_unsure = last_doubt != 0;
   if (!s.every && !s.months) {
     d.status = kTrackOnly;
     return d;
@@ -377,13 +461,21 @@ DueInfo Book::due(const Schedule& s, Date today) const {
   const Settings& set = config.settings;
   const Mm lead = !set.reminders ? 0 : s.own_lead ? s.lead : set.lead;
   const int32_t lead_days = !set.reminders ? 0 : s.own_lead ? s.lead_days : set.lead_days;
+  const bool order = (doubt & kOrderDoubt) != 0, same_day = (doubt & kSameDayDoubt) != 0;
+  d.unsure = order || (same_day && s.every);
+  /* A later job than the one counted from would only put it off: what is not due
+   * then stays so, but nothing else can be said. One of the same day puts the
+   * distance off by a day's driving at most. */
   Status worst = kNotDue;
   unsigned unknown = 0;
   if (s.every) {
     const Reading now = config.profiles[s.profile].odo;
     if (d.base && d.base->odo.known) {
-      d.has_due_at = true;
-      d.due_at = d.base->odo.mm + s.every;
+      const uint32_t at = index_of(*d.base);
+      d.uncompared = !usable(at).known;
+      d.replaced = odometer_at(at) != odometer_now(s.profile);
+      d.has_due_at = !d.uncompared && !d.replaced;
+      if (d.has_due_at) d.due_at = d.base->odo.mm + s.every;
     }
     // A mileage below the job's own says one of the two is wrong.
     if (d.has_due_at && now.known && now.mm >= d.base->odo.mm) {
@@ -393,7 +485,10 @@ DueInfo Book::due(const Schedule& s, Date today) const {
                         : d.left == 0    ? kDueNow
                         : d.left <= lead ? kSoon
                                          : kNotDue;
-      if (st < worst) worst = st;
+      if (st != kNotDue && (order || (same_day && d.left >= -kMostADayMm)))
+        d.has_distance = false, ++unknown;
+      else if (st < worst)
+        worst = st;
     } else {
       ++unknown;
     }
@@ -410,17 +505,17 @@ DueInfo Book::due(const Schedule& s, Date today) const {
                         : d.days_left == 0         ? kDueNow
                         : d.days_left <= lead_days ? kSoon
                                                    : kNotDue;
-      if (st < worst) worst = st;
+      if (st != kNotDue && order)
+        d.has_days = false, ++unknown;
+      else if (st < worst)
+        worst = st;
     } else {
       ++unknown;
     }
   }
   d.partial = unknown != 0;
-  /* "Not due" is only said when every threshold could be checked. A later job
-   * than the one counted from would only put it off: what is not due then stays
-   * so, but nothing else can be said. */
-  d.status = (worst == kNotDue ? unknown != 0 : d.unsure) ? kUnknown : worst;
-  if (d.unsure && worst != kNotDue) d.has_distance = d.has_days = false;
+  // "Not due" is only said when every threshold could be checked.
+  d.status = worst == kNotDue && unknown ? kUnknown : worst;
   return d;
 }
 
@@ -492,13 +587,19 @@ Usage Book::usage(const Part& p) const {
     order_[at] = i;
   }
   /* The part was never on the car twice at a time: what lies below the highest
-   * mileage so far is not counted again, and the record that says so is told. */
-  Reading from = Reading::none();
+   * mileage so far is not counted again, and the record that says so is told.
+   * Where the odometer was replaced in between, only what the new one has counted
+   * since is known. */
+  Reading from = Reading::none(), start;
+  unsigned from_odometer = 0, odometer = 0;
   Mm highest = -1;
   Date day = Date::none();
   for (uint32_t k = 0; k < n; ++k) {
     const Event& e = events_[order_[k]];
-    const bool back = (e.odo.known && e.odo.mm + kSameMm < highest) ||
+    const Reading odo = usable(order_[k]);
+    const unsigned era = count_swaps(e.profile, e.date, state_[order_[k]].root, &start);
+    if (era > odometer) highest = -1, odometer = era;
+    const bool back = era < odometer || (odo.known && odo.mm + kSameMm < highest) ||
                       (e.date.known && day.known && e.date.day < day.day);
     if (back) {
       u.complete = false;
@@ -509,31 +610,48 @@ Usage Book::usage(const Part& p) const {
       u.ever = u.fitted = true;
       ++u.fittings;
       u.since = e.date;
-      u.since_odo = from = e.odo;
+      u.since_odo = e.odo;
+      from = era < odometer ? Reading::none() : odo;
+      from_odometer = era;
       u.removed = Date::none();
       if (from.known) from.mm = std::max(from.mm, highest);
     } else {
       u.fitted = false;
       u.removed = e.date;
-      if (from.known && e.odo.known) {
-        u.distance += std::max<Mm>(e.odo.mm - from.mm, 0);
-        u.any_distance = u.any_distance || !back || e.odo.mm > from.mm;
+      if (from.known && odo.known && era == from_odometer) {
+        u.distance += std::max<Mm>(odo.mm - from.mm, 0);
+        u.any_distance = u.any_distance || !back || odo.mm > from.mm;
+      } else if (odo.known && era > from_odometer && odo.mm >= start.mm) {
+        u.distance += odo.mm - start.mm;
+        u.any_distance = true;
+        u.complete = false;
       } else {
         u.complete = false;
       }
     }
-    if (e.odo.known) highest = std::max(highest, e.odo.mm);
+    if (odo.known && era == odometer) highest = std::max(highest, odo.mm);
   }
   if (u.fitted) {
     const Reading now = config.profiles[p.profile].odo;
-    if (from.known && now.known && now.mm + kSameMm >= from.mm) {
+    const unsigned era = count_swaps(p.profile, Date::none(), count_, &start);
+    if (era == from_odometer && from.known && now.known && now.mm + kSameMm >= from.mm) {
       u.distance += std::max<Mm>(now.mm - from.mm, 0);
       u.any_distance = true;
+    } else if (era > from_odometer && now.known && now.mm >= start.mm) {
+      u.distance += now.mm - start.mm;
+      u.any_distance = true;
+      u.complete = false;
     } else {
       u.complete = false;
     }
   }
   return u;
+}
+
+bool Book::may_raise(uint32_t index) const {
+  const Event& e = events_[index];
+  return events_[state_[index].root].id >= config.profiles[e.profile].own_from &&
+         usable(index).known == e.odo.known && odometer_at(index) == odometer_now(e.profile);
 }
 
 void Book::work_out_odometer(uint8_t profile) {
@@ -544,7 +662,7 @@ void Book::work_out_odometer(uint8_t profile) {
   for (uint32_t i = count_; i-- > 0 && events_[i].id >= p.own_from;) {
     const Event& e = events_[i];
     if (!state_[i].current || e.profile != profile || !e.odo.known ||
-        (p.odo.known && e.odo.mm <= p.odo.mm))
+        (p.odo.known && e.odo.mm <= p.odo.mm) || !may_raise(i))
       continue;
     p.odo = e.odo;
     p.odo_date = e.date;
@@ -602,9 +720,23 @@ bool Book::car_odometer(Mm mm, Date today) {
 bool Book::check_odometer(Mm mm, Date today) {
   if (config.here == kNoCar || !reading_ok(Reading::at(mm))) return false;
   config.checked = true;
+  config.profiles[config.here].car_from = 1;  // what it gave before was right too
   if (!car_odometer(mm, today) && !car_odometer_fits(mm, today))
     set_odometer(config.here, Reading::at(mm), today, kFromCar);
   return true;
+}
+
+Applied Book::replace_odometer(Mm mm, Date date, uint8_t source) {
+  Txn t = begin();
+  t.count = 1;
+  t.items[0].kind = kOdometerEvent;
+  t.items[0].action = kReplaced;
+  t.items[0].odo = Reading::at(mm);
+  t.items[0].date = date;
+  t.items[0].source = source;
+  const Applied a = apply(t);
+  if (a == kApplied) set_odometer(config.active, Reading::at(mm), date, source);
+  return a;
 }
 
 }  // namespace garage

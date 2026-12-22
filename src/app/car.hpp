@@ -3,7 +3,8 @@
  * speed (standstill.hpp).
  *
  * driving.odometer, {"odometer":<n>}: the total in whole kilometres, whatever
- * unit the car shows. driving.gear, {"gear":<n>}: 3 is Park. NBT Manager lists
+ * unit the car shows. driving.gear, {"gear":<n>}: 1 is Neutral, 2 Reverse, 3
+ * Park, from 4 on Drive. NBT Manager lists
  * both without a unit or meaning; these are what other projects found in cars
  * (docs/compatibility.md). */
 #ifndef GARAGE_APP_CAR_HPP
@@ -33,20 +34,24 @@ inline bool parse_car_number(const char* value, const char* key, uint32_t* out) 
   return true;
 }
 
-/* What the gearbox says: nothing usable, Park, or something else. */
-enum Gear { kGearUnknown, kInPark, kNotInPark };
+/* What the gearbox says: nothing usable, Park, Neutral (where a manual one
+ * stands, too), or a gear to drive in. */
+enum Gear { kGearUnknown, kInPark, kInNeutral, kInGear };
 inline Gear parse_gear(const char* value) {
   uint32_t gear;
   if (!value || !parse_car_number(value, "gear", &gear) || !gear || gear > 14) return kGearUnknown;
-  return gear == 3 ? kInPark : kNotInPark;  // 15 is said for a moment while shifting
+  return gear == 3   ? kInPark
+         : gear == 1 ? kInNeutral
+                     : kInGear;  // 15 is said for a moment while shifting
 }
 
 /* A total counts once two looks in a row agree on it: a single odd value while
  * the car wakes up is never taken. A bus that has no value gives 0 or the
  * field's highest number. NBT Manager passes on changes only, so the same
- * total for hours is right as long as it can be read; one that cannot be read
- * for kLostLooks in a row, or that is not a total any more, is no longer the
- * car's word. The book keeps the last one, with its date. */
+ * total for hours is right as long as it can be read. After kLostLooks in a row
+ * that confirmed none, because nothing could be read, it was no total, or the
+ * values did not agree, the last one is no longer the car's word. The book keeps the last one, with
+ * its date. */
 class Odometer {
  public:
   static const uint32_t kMostKm = 2000000;
@@ -57,12 +62,14 @@ class Odometer {
   void sample(const char* value) {
     uint32_t km;
     if (!value || !parse_car_number(value, "odometer", &km) || !km || km > kMostKm) {
-      seen_ = 0;
-      if (lost_ < kLostLooks && ++lost_ == kLostLooks) km_ = 0;
-      return;
+      km = 0;
     }
-    lost_ = 0;
-    if (seen_ && km >= seen_ && km - seen_ <= 2) km_ = km;
+    if (km && seen_ && km >= seen_ && km - seen_ <= 2) {
+      km_ = km;
+      lost_ = 0;
+    } else if (lost_ < kLostLooks && ++lost_ == kLostLooks) {
+      km_ = 0;
+    }
     seen_ = km;
   }
   Reading reading() const {

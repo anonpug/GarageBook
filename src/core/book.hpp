@@ -33,13 +33,17 @@ static const uint8_t kNoCar = 0xff;
  * moment can differ by this much. */
 static const Mm kSameMm = 2 * kMmPerKm;
 
-enum EventKind { kServiceEvent = 1, kPartEvent = 2 };
+/* An odometer event says that the odometer itself was replaced or set anew: its
+ * mileage is the first of the new count. Mileages from before and after it are
+ * never compared with each other. */
+enum EventKind { kServiceEvent = 1, kPartEvent = 2, kOdometerEvent = 3 };
+static const unsigned kMaxSwaps = 16;  // of those in a book
 enum LinkKind { kNoLink = 0, kCorrects = 1, kVoids = 2 };
 
 struct Event {
   uint32_t id;    // rises through the book
   uint32_t txn;   // events saved together share it
-  uint32_t item;  // a catalog id, or a part's id
+  uint32_t item;  // a catalog id, a part's id, or 0 for the odometer
   uint32_t link;  // the event corrected or voided; 0 without one
   Reading odo;
   Date date;
@@ -59,11 +63,15 @@ struct Profile {
   uint8_t odo_source;  // a Source
   /* The last mileage given for itself, by the owner or the car. A record from
    * the event `own_from` on that says more, and still counts, raises it: when
-   * such a record is corrected or voided, what it raised goes with it. */
+   * such a record is corrected or voided, what it raised goes with it. A
+   * correction is as old as what it corrects. */
   Reading own;
   Date own_date;
   uint8_t own_source;
   uint32_t own_from;
+  /* Mileages the car gave before this event were never compared with the
+   * instrument cluster: they are shown, and nothing is worked out from them. */
+  uint32_t car_from;
 };
 
 struct Schedule {
@@ -140,10 +148,20 @@ enum Applied { kApplied, kAlreadyApplied, kBookFull, kRefused };
 /* What the schedule says about a job. In order of urgency. */
 enum Status { kOverdue, kDueNow, kSoon, kUnknown, kNotDue, kTrackOnly };
 
+/* Why the last job may not be the last, as bits. */
+enum Doubt {
+  kOrderDoubt = 1,  // a record that cannot be placed may be of a later one
+  kSameDayDoubt =
+      2  // one of the same day has no mileage: the date is right, the mileage may not be
+};
+
 struct DueInfo {
   Status status;
   bool partial;       // one of two thresholds could not be worked out
   bool unsure;        // a record without a date or mileage may be of a later job than `base`
+  bool last_unsure;   // ...than `last`
+  bool uncompared;    // the mileage of `base` came from the car before it was compared
+  bool replaced;      // the odometer was replaced since `base`
   const Event* last;  // the newest job of any kind; NULL when none is recorded
   const Event* base;  // the one the interval runs from; NULL when none
   bool has_distance;  // due_at and left hold
@@ -207,10 +225,10 @@ class Book {
   const Part* part(uint32_t id) const;
   Part* part(uint32_t id);
 
-  /* The last job that has one of `actions`; NULL. `unsure`, when given: a record
-   * that cannot be placed may be of a later one (see Latest). */
+  /* The last job that has one of `actions`; NULL. `doubt`, when given: bits of
+   * Doubt (see Latest). */
   const Event* last_service(uint8_t profile, uint16_t item, uint8_t actions,
-                            bool* unsure = NULL) const;
+                            unsigned* doubt = NULL) const;
   DueInfo due(const Schedule& s, Date today) const;
   Usage usage(const Part& p) const;
   /* The part's newest fitting or removal that counts; NULL. */
@@ -231,6 +249,21 @@ class Book {
   /* The owner found `mm` on the instrument cluster too: it is taken, however
    * far it is from what was known, and the car is believed from now on. */
   bool check_odometer(Mm mm, Date today);
+  /* The active car's odometer was replaced and starts at `mm`: a record of its
+   * own, and the mileage from now on. */
+  Applied replace_odometer(Mm mm, Date date, uint8_t source);
+  /* Whether the active car has a record with a mileage. */
+  bool has_mileages() const;
+  /* How often the odometer had been replaced at a record, or at a new one of
+   * `date`. Only mileages of the same count are comparable. */
+  unsigned odometer_at(uint32_t index) const;
+  unsigned odometer_at(uint8_t profile, Date date) const;
+  unsigned odometer_now(uint8_t profile) const;
+  /* Whether the mileage of a record, or of its correction, can still raise the
+   * car's (see Profile). */
+  bool may_raise(uint32_t index) const;
+  /* The distance from a record to now; false when it cannot be told. */
+  bool driven_since(uint32_t index, Mm* out) const;
   /* The records so far no longer raise the active car's mileage. */
   void keep_odometer();
   void work_out_odometer(uint8_t profile);
@@ -239,6 +272,9 @@ class Book {
   friend class Latest;
   Book(const Book&);
   Book& operator=(const Book&);
+  /* A record's mileage, when it may be worked with. */
+  Reading usable(uint32_t index) const;
+  unsigned count_swaps(uint8_t profile, Date date, uint32_t root, Reading* start) const;
   void set_odometer(uint8_t profile, Reading odo, Date date, uint8_t source);
   struct State {
     uint32_t root;         // index of the event first written
@@ -256,25 +292,31 @@ class Book {
   State* state_;
   uint32_t* order_;  // room for usage()
   uint32_t count_;
+  uint32_t swaps_[kMaxSwaps];  // where the odometer events are, voided ones too
+  unsigned swap_count_;
 };
 
 /* Finds the last of some jobs among records of which a date, a mileage or both
  * may be missing. Those with a date are in its order, those of one day in the
  * order of their mileage. One with only a mileage is later than all of them
- * when it says more than all of them. A record that cannot be placed is taken
- * as older than what was written down after it; written down after the last
- * job known, it leaves that one unsure. */
+ * when it says more than all of them; if the last of those has no mileage the
+ * two cannot be compared, and it is unsure. A record with neither is taken as
+ * older than what was written down after it; written down after the last job
+ * known, it leaves that one unsure. */
 class Latest {
  public:
-  explicit Latest(const Book& book) : book_(book), dated_(-1), driven_(-1), bare_(-1), most_(-1) {}
+  explicit Latest(const Book& book)
+      : book_(book), dated_(-1), driven_(-1), bare_(-1), most_(-1), blank_(false) {}
   void add(uint32_t index);
   /* An event's index; -1 when there was none. */
-  int get(bool* unsure) const;
+  int get(unsigned* doubt) const;
 
  private:
   const Book& book_;
-  int dated_, driven_, bare_;  // the last of each kind of record
-  Mm most_;                    // of those with a date
+  bool further(int a, int b) const;  // by their mileages
+  int dated_, driven_, bare_;        // the last of each kind of record
+  int most_;                         // with a date, the one with the highest mileage
+  bool blank_;                       // one of the day of dated_ has no mileage
 };
 
 bool reading_ok(const Reading& r);

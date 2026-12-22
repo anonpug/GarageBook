@@ -28,10 +28,11 @@ class Phone {
   enum View { kHome, kSchedule, kParts, kHistory, kStatus, kViews };
   bool build(Notebook& book);
   void as_of(const Notebook& book);
+  void mileage(const Notebook& book);
   void home(Notebook& book);
   /* False when the rows asked for are past the end of the list. */
   bool schedule(Notebook& book);
-  bool parts(const Book& book);
+  bool parts(Notebook& book);
   bool history(const Book& book);
   void status(Notebook& book);
 
