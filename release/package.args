@@ -36,7 +36,7 @@ The jobs and the intervals are yours. It reads no service data from the car and 
 Editing works only while the car stands still. Driving shows a summary.
 --text=
 --text
-Not tested in a car yet.
+In a car only the mileage has been checked so far.
 --text=
 --text
 Source, licences and problems: https://github.com/anonpug/GarageBook

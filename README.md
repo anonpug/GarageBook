@@ -8,7 +8,7 @@
 
 <img src="docs/assets/home.png" alt="GarageBook's dashboard: four coming jobs with bars for how much of each interval is used, the odometer read from the car, and the last job" width="960">
 
-> **Not tested in a car yet.** There is no release to download so far. GarageBook has only been run on a computer.
+> **Barely tested in a car.** There is no release to download so far. In one NBT Evo car the mileage matches the cluster. Everything else has only been checked on a computer.
 
 *Previews of the iDrive interface with example entries, not in-car photos.*
 
@@ -52,7 +52,7 @@ GarageBook runs in [NBT Manager](https://github.com/NBTFoundry/manager) and open
 - **NBT Evo (iDrive 6):** built and checked against NBT Manager 0.51.1.
 - **Original NBT (Intel x86):** a separate package. NBT Manager's own support for this unit is in beta.
 
-Neither has been tried in a car. See [compatibility](docs/compatibility.md) for what was checked and how.
+In a car only the mileage has been checked, on NBT Evo. See [compatibility](docs/compatibility.md) for what was checked and how.
 
 **Allow car data when NBT Manager asks.** GarageBook reads three values: the odometer, and the speed and the gear to tell that the car is parked. Without them you can look at the book but not change it.
 

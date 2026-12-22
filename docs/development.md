@@ -50,7 +50,7 @@ The package test in `make test` signs with a throwaway key and runs NBT Manager'
 A release and the catalog submission are the owner's decision. Nothing here publishes on its own.
 
 1. Go through the [test in a parked car](testing.md#test-in-a-parked-car) on each head unit the release names.
-2. Set `release/version`, `CHANGELOG.md` and `release/notes/X.Y.Z.md`. Update "Not tested in a car yet" in `README.md` and `release/package.args` to what is true.
+2. Set `release/version`, `CHANGELOG.md` and `release/notes/X.Y.Z.md`. Update what `README.md` and `release/package.args` say was tested in a car.
 3. With CI green on `main`, open a pull request to [NBTFoundry's community catalog](https://github.com/NBTFoundry/community-apps) that adds `apps/garagebook.json`:
 
 ```json

@@ -4,7 +4,7 @@ Newest first.
 
 ## 0.1.0 (not released)
 
-The first version. Not tested in a car.
+The first version. In a car only the mileage has been checked.
 
 - Mileage read from the car's odometer, with entry by hand as a fallback. You compare it with the instrument cluster once before anything is worked out from it.
 - A dashboard with the coming jobs, how much of each interval is used, the odometer and the last job.

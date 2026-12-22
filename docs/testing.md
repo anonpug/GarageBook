@@ -1,6 +1,6 @@
 # Tests
 
-Nothing here has been checked in a car. `make test` runs all of it on a computer, and CI repeats it on every pull request except the package test, which needs NBT Manager's built verifier.
+In a car only the mileage has been checked ([what and when](compatibility.md#what-has-been-checked-in-a-car)). `make test` runs all of it on a computer, and CI repeats it on every pull request except the package test, which needs NBT Manager's built verifier.
 
 | Program | What it checks |
 | --- | --- |
