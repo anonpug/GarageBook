@@ -58,10 +58,10 @@ struct Schedule {
   uint8_t profile;
   bool tracked;  // false: hidden by the owner; its history stays
   bool favorite;
-  uint8_t resets;  // actions that restart the interval, bits of Action
-  Mm every;        // 0: no distance interval
-  uint16_t months; // 0: no calendar interval
-  bool own_lead;   // the two below instead of the settings'
+  uint8_t resets;   // actions that restart the interval, bits of Action
+  Mm every;         // 0: no distance interval
+  uint16_t months;  // 0: no calendar interval
+  bool own_lead;    // the two below instead of the settings'
   Mm lead;
   uint16_t lead_days;
 };
@@ -105,9 +105,9 @@ struct Config {
 struct Txn {
   struct Item {
     uint8_t kind, action, link_kind;
-    uint32_t item;   // a catalog id or a part's id
+    uint32_t item;  // a catalog id or a part's id
     uint32_t link;
-    bool new_part;   // `item` is the part this transaction adds
+    bool new_part;  // `item` is the part this transaction adds
     Reading odo;
     Date date;
   };
@@ -139,12 +139,12 @@ struct DueInfo {
 
 /* Distance and time a part has been fitted, over each time it was fitted. */
 struct Usage {
-  bool fitted;       // now
-  bool ever;         // a fitting is on record
-  Mm distance;       // the sum of what is known
-  bool any_distance; // `distance` counts at least one fitting
-  bool complete;     // every fitting's distance is known
-  Date since;        // the current fitting's date, or the last one's
+  bool fitted;        // now
+  bool ever;          // a fitting is on record
+  Mm distance;        // the sum of what is known
+  bool any_distance;  // `distance` counts at least one fitting
+  bool complete;      // every fitting's distance is known
+  Date since;         // the current fitting's date, or the last one's
   Reading since_odo;
   Date removed;
   unsigned fittings;
@@ -157,6 +157,7 @@ class Book {
   /* Room for the events; false without memory. Then a new, empty book. */
   bool init();
   void clear();
+  void swap(Book& other);
 
   Config config;
 

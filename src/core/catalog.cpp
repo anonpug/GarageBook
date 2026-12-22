@@ -102,36 +102,51 @@ size_t count_of(const T (&)[N]) {
 
 }  // namespace
 
-size_t catalog_count() { return count_of(kCatalog); }
-const CatalogEntry& catalog_at(size_t index) { return kCatalog[index]; }
+size_t catalog_count() {
+  return count_of(kCatalog);
+}
+const CatalogEntry& catalog_at(size_t index) {
+  return kCatalog[index];
+}
 const CatalogEntry* catalog_find(uint16_t id) {
   for (size_t i = 0; i < count_of(kCatalog); ++i)
     if (kCatalog[i].id == id) return &kCatalog[i];
   return NULL;
 }
 
-size_t part_preset_count() { return count_of(kParts); }
-const PartPreset& part_preset_at(size_t index) { return kParts[index]; }
+size_t part_preset_count() {
+  return count_of(kParts);
+}
+const PartPreset& part_preset_at(size_t index) {
+  return kParts[index];
+}
 const PartPreset* part_preset_find(uint8_t id) {
   for (size_t i = 0; i < count_of(kParts); ++i)
     if (kParts[i].id == id) return &kParts[i];
   return NULL;
 }
 
-size_t bundle_count() { return count_of(kBundles); }
-const Bundle& bundle_at(size_t index) { return kBundles[index]; }
+size_t bundle_count() {
+  return count_of(kBundles);
+}
+const Bundle& bundle_at(size_t index) {
+  return kBundles[index];
+}
 
 const char* group_name(unsigned group) {
-  static const char* const kNames[] = {"Engine", "Drivetrain", "Brakes", "Tires", "Electrical", "General"};
+  static const char* const kNames[] = {"Engine", "Drivetrain", "Brakes",
+                                       "Tires",  "Electrical", "General"};
   return group < kGroups ? kNames[group] : "Other";
 }
 const char* part_group_name(unsigned group) {
-  static const char* const kNames[] = {"Intake", "Fueling", "Cooling", "Exhaust", "Suspension",
-                                       "Brakes", "Wheels and tires", "Drivetrain", "Electrical", "Custom"};
+  static const char* const kNames[] = {"Intake",     "Fueling", "Cooling",          "Exhaust",
+                                       "Suspension", "Brakes",  "Wheels and tires", "Drivetrain",
+                                       "Electrical", "Custom"};
   return group < kPartGroups ? kNames[group] : "Other";
 }
 const char* action_name(unsigned action) {
-  static const char* const kNames[] = {"Inspected", "Serviced", "Replaced", "Installed", "Removed", "Rotated"};
+  static const char* const kNames[] = {"Inspected", "Serviced", "Replaced",
+                                       "Installed", "Removed",  "Rotated"};
   return action < kActions ? kNames[action] : "Unknown";
 }
 

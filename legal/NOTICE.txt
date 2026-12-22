@@ -1,13 +1,12 @@
 
 
-NBTFoundry
-
-NBTFoundry template
-Copyright (c) 2026 Fabien Poussin
+GarageBook for NBT Manager
+Copyright (c) 2026 anonpug and the GarageBook contributors
+Built from the NBTFoundry application template, Copyright (c) 2026 Fabien Poussin (MPL-2.0)
 Original software: MPL-2.0. You may redistribute and modify it under that license.
 This software comes WITHOUT ANY WARRANTY, to the extent permitted by law.
-Original NBTFoundry artwork: MPL-2.0. Trademark rights are separate.
-Source: https://github.com/NBTFoundry/template
+Not affiliated with or approved by BMW. Trademark rights are separate.
+Source: https://github.com/anonpug/GarageBook
 When redistributing binaries, include applicable notices and provide the source required by the component licenses.
 
 ========================================================================

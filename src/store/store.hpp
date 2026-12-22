@@ -12,12 +12,12 @@
 namespace garage {
 
 enum Loaded {
-  kLoadedBook,     // the book
-  kFirstRun,       // no file at all: an empty book
-  kUsePrevious,    // the book is damaged; the copy before it is loaded, not in use until accepted
-  kDamaged,        // neither can be read
-  kWrittenByNewer, // left alone
-  kUnreadable,     // the disk or folder failed: left alone
+  kLoadedBook,      // the book
+  kFirstRun,        // no file at all: an empty book
+  kUsePrevious,     // the book is damaged; the copy before it is loaded, not in use until accepted
+  kDamaged,         // neither can be read
+  kWrittenByNewer,  // left alone
+  kUnreadable,      // the disk or folder failed: left alone
 };
 
 enum Saved {

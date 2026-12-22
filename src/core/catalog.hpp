@@ -22,7 +22,9 @@ enum Action {
   kRotated = 5,
   kActions
 };
-inline uint8_t bit(Action a) { return static_cast<uint8_t>(1u << a); }
+inline uint8_t bit(Action a) {
+  return static_cast<uint8_t>(1u << a);
+}
 
 struct CatalogEntry {
   uint16_t id;
@@ -35,8 +37,17 @@ struct CatalogEntry {
 
 /* What a part is. Stored ids, as above. */
 enum PartGroup {
-  kIntake, kFueling, kCooling, kExhaust, kSuspension, kPartBrakes, kWheels, kPartDrivetrain,
-  kPartElectrical, kCustomPart, kPartGroups
+  kIntake,
+  kFueling,
+  kCooling,
+  kExhaust,
+  kSuspension,
+  kPartBrakes,
+  kWheels,
+  kPartDrivetrain,
+  kPartElectrical,
+  kCustomPart,
+  kPartGroups
 };
 
 struct PartPreset {

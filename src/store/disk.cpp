@@ -21,7 +21,9 @@ int sync_fd(int fd) {
 }
 }  // namespace
 
-DataDir::DataDir() : fd_(-1), error_(0) { dir_[0] = 0; }
+DataDir::DataDir() : fd_(-1), error_(0) {
+  dir_[0] = 0;
+}
 DataDir::~DataDir() {
   if (fd_ >= 0) close(fd_);
 }
@@ -29,8 +31,8 @@ DataDir::~DataDir() {
 bool DataDir::open(const char* path) {
   struct stat st;
   dir_[0] = 0;
-  if (!path || path[0] != '/' || strlen(path) >= sizeof(dir_) || strstr(path, "/../") || stat(path, &st) ||
-      !S_ISDIR(st.st_mode))
+  if (!path || path[0] != '/' || strlen(path) >= sizeof(dir_) || strstr(path, "/../") ||
+      stat(path, &st) || !S_ISDIR(st.st_mode))
     return false;
   memcpy(dir_, path, strlen(path) + 1);
   return true;

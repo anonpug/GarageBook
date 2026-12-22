@@ -3,16 +3,22 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <utility>
 
 namespace garage {
 
-bool reading_ok(const Reading& r) { return !r.known || (r.mm >= 0 && r.mm <= kMaxMm); }
-bool date_ok(const Date& d) { return !d.known || day_in_range(d.day); }
+bool reading_ok(const Reading& r) {
+  return !r.known || (r.mm >= 0 && r.mm <= kMaxMm);
+}
+bool date_ok(const Date& d) {
+  return !d.known || day_in_range(d.day);
+}
 
 bool schedule_ok(const Schedule& s) {
   const CatalogEntry* c = catalog_find(s.item);
-  return c && s.profile < kMaxProfiles && s.every >= 0 && s.every <= kMaxMm && s.months <= kMaxMonths &&
-         s.lead >= 0 && s.lead <= kMaxMm && s.lead_days <= 3660 && s.resets && !(s.resets & ~c->actions);
+  return c && s.profile < kMaxProfiles && s.every >= 0 && s.every <= kMaxMm &&
+         s.months <= kMaxMonths && s.lead >= 0 && s.lead <= kMaxMm && s.lead_days <= 3660 &&
+         s.resets && !(s.resets & ~c->actions);
 }
 
 bool settings_ok(const Settings& s) {
@@ -30,7 +36,9 @@ void default_settings(Settings* s) {
   s->setup_done = false;
 }
 
-Book::Book() : events_(NULL), state_(NULL), count_(0) { memset(&config, 0, sizeof(config)); }
+Book::Book() : events_(NULL), state_(NULL), count_(0) {
+  memset(&config, 0, sizeof(config));
+}
 Book::~Book() {
   free(events_);
   free(state_);
@@ -51,12 +59,21 @@ void Book::clear() {
   count_ = 0;
 }
 
+void Book::swap(Book& other) {
+  std::swap(config, other.config);
+  std::swap(events_, other.events_);
+  std::swap(state_, other.state_);
+  std::swap(count_, other.count_);
+}
+
 int Book::find_index(uint32_t id) const {
   uint32_t low = 0, high = count_;
   while (low < high) {
     const uint32_t mid = low + (high - low) / 2;
-    if (events_[mid].id < id) low = mid + 1;
-    else high = mid;
+    if (events_[mid].id < id)
+      low = mid + 1;
+    else
+      high = mid;
   }
   return low < count_ && events_[low].id == id ? static_cast<int>(low) : -1;
 }
@@ -81,11 +98,14 @@ const Part* Book::part(uint32_t id) const {
     if (config.parts[i].id == id) return &config.parts[i];
   return NULL;
 }
-Part* Book::part(uint32_t id) { return const_cast<Part*>(static_cast<const Book*>(this)->part(id)); }
+Part* Book::part(uint32_t id) {
+  return const_cast<Part*>(static_cast<const Book*>(this)->part(id));
+}
 
 const Schedule* Book::schedule(uint8_t profile, uint16_t item) const {
   for (uint32_t i = 0; i < config.schedule_count; ++i)
-    if (config.schedules[i].profile == profile && config.schedules[i].item == item) return &config.schedules[i];
+    if (config.schedules[i].profile == profile && config.schedules[i].item == item)
+      return &config.schedules[i];
   return NULL;
 }
 Schedule* Book::schedule(uint8_t profile, uint16_t item) {
@@ -132,7 +152,9 @@ bool Book::event_ok(const Event& e) const {
   if (e.kind != kPartEvent) return false;
   const Part* p = part(e.item);
   if (!p || p->profile != e.profile) return false;
-  if (e.action != kInstalled && e.action != kRemoved && e.action != kInspected && e.action != kServiced) return false;
+  if (e.action != kInstalled && e.action != kRemoved && e.action != kInspected &&
+      e.action != kServiced)
+    return false;
   if (e.link_kind == kVoids) return may_void(static_cast<uint32_t>(find_index(e.link)));
   if (e.link_kind == kCorrects) return true;
   const int move = last_move(e.item);
@@ -156,7 +178,8 @@ void Book::push(const Event& e) {
 }
 
 bool Book::append_stored(const Event& e) {
-  if (count_ >= kMaxEvents || e.id == 0 || e.id >= config.next_event || e.txn == 0 || e.txn >= config.next_txn)
+  if (count_ >= kMaxEvents || e.id == 0 || e.id >= config.next_event || e.txn == 0 ||
+      e.txn >= config.next_txn)
     return false;
   if (count_ && (e.id <= events_[count_ - 1].id || e.txn < events_[count_ - 1].txn)) return false;
   if (!event_ok(e)) return false;
@@ -165,21 +188,22 @@ bool Book::append_stored(const Event& e) {
 }
 
 bool Book::consistent() const {
-  if (config.active >= kMaxProfiles || !config.profiles[config.active].used || !settings_ok(config.settings) ||
-      config.schedule_count > kMaxSchedules || config.part_count > kMaxParts || !config.next_event ||
-      !config.next_txn || !config.next_part)
+  if (config.active >= kMaxProfiles || !config.profiles[config.active].used ||
+      !settings_ok(config.settings) || config.schedule_count > kMaxSchedules ||
+      config.part_count > kMaxParts || !config.next_event || !config.next_txn || !config.next_part)
     return false;
   for (unsigned i = 0; i < kMaxProfiles; ++i)
     if (!reading_ok(config.profiles[i].odo) || !date_ok(config.profiles[i].odo_date)) return false;
   for (uint32_t i = 0; i < config.schedule_count; ++i) {
     const Schedule& s = config.schedules[i];
-    if (!schedule_ok(s) || !config.profiles[s.profile].used || schedule(s.profile, s.item) != &s) return false;
+    if (!schedule_ok(s) || !config.profiles[s.profile].used || schedule(s.profile, s.item) != &s)
+      return false;
   }
   for (uint32_t i = 0; i < config.part_count; ++i) {
     const Part& p = config.parts[i];
-    if (!p.id || p.id >= config.next_part || p.profile >= kMaxProfiles || !config.profiles[p.profile].used ||
-        !part_preset_find(p.preset) || p.origin > kAftermarket || p.position > kRear ||
-        (i && p.id <= config.parts[i - 1].id))
+    if (!p.id || p.id >= config.next_part || p.profile >= kMaxProfiles ||
+        !config.profiles[p.profile].used || !part_preset_find(p.preset) ||
+        p.origin > kAftermarket || p.position > kRear || (i && p.id <= config.parts[i - 1].id))
       return false;
   }
   return true;
@@ -196,7 +220,8 @@ Txn Book::begin() const {
 Applied Book::apply(const Txn& txn) {
   if (txn.id < config.next_txn) return kAlreadyApplied;
   if (txn.id != config.next_txn || !txn.count || txn.count > kMaxTxnEvents) return kRefused;
-  if (count_ + txn.count > kMaxEvents || (txn.has_part && config.part_count >= kMaxParts)) return kBookFull;
+  if (count_ + txn.count > kMaxEvents || (txn.has_part && config.part_count >= kMaxParts))
+    return kBookFull;
   Config* before = static_cast<Config*>(malloc(sizeof(Config)));
   if (!before) return kRefused;
   *before = config;
@@ -207,8 +232,10 @@ Applied Book::apply(const Txn& txn) {
     Part p = txn.part;
     p.id = new_part = config.next_part++;
     p.profile = txn.profile;
-    if (!part_preset_find(p.preset) || p.origin > kAftermarket || p.position > kRear) out = kRefused;
-    else config.parts[config.part_count++] = p;
+    if (!part_preset_find(p.preset) || p.origin > kAftermarket || p.position > kRear)
+      out = kRefused;
+    else
+      config.parts[config.part_count++] = p;
   }
   for (unsigned i = 0; i < txn.count && out == kApplied; ++i) {
     const Txn::Item& item = txn.items[i];
@@ -229,15 +256,18 @@ Applied Book::apply(const Txn& txn) {
       out = kRefused;
       break;
     }
-    if (e.kind == kServiceEvent && e.link_kind == kNoLink && !track(e.profile, static_cast<uint16_t>(e.item))) {
+    if (e.kind == kServiceEvent && e.link_kind == kNoLink &&
+        !track(e.profile, static_cast<uint16_t>(e.item))) {
       out = kBookFull;
       break;
     }
     push(e);
     ++config.next_event;
   }
-  if (out == kApplied) ++config.next_txn;
-  else roll_back(*before, count);
+  if (out == kApplied)
+    ++config.next_txn;
+  else
+    roll_back(*before, count);
   free(before);
   return out;
 }
@@ -298,7 +328,10 @@ DueInfo Book::due(const Schedule& s, Date today) const {
     if (d.has_due_at && now.known && now.mm >= d.base->odo.mm) {
       d.has_distance = true;
       d.left = d.due_at - now.mm;
-      const Status st = d.left < 0 ? kOverdue : d.left == 0 ? kDueNow : d.left <= lead ? kSoon : kNotDue;
+      const Status st = d.left < 0       ? kOverdue
+                        : d.left == 0    ? kDueNow
+                        : d.left <= lead ? kSoon
+                                         : kNotDue;
       if (st < worst) worst = st;
     } else {
       ++unknown;
@@ -312,9 +345,10 @@ DueInfo Book::due(const Schedule& s, Date today) const {
     if (d.has_due_day && today.known && today.day >= d.base->date.day) {
       d.has_days = true;
       d.days_left = d.due_day - today.day;
-      const Status st = d.days_left < 0 ? kOverdue
-                        : d.days_left == 0 ? kDueNow
-                        : d.days_left <= lead_days ? kSoon : kNotDue;
+      const Status st = d.days_left < 0            ? kOverdue
+                        : d.days_left == 0         ? kDueNow
+                        : d.days_left <= lead_days ? kSoon
+                                                   : kNotDue;
       if (st < worst) worst = st;
     } else {
       ++unknown;

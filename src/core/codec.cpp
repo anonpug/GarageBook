@@ -156,8 +156,9 @@ uint32_t crc32(const void* data, size_t size) {
 }
 
 size_t encoded_size(const Book& book) {
-  return kHeader + kFixed + 1 + kMaxProfiles * kProfileBytes + 4 + book.config.schedule_count * kScheduleBytes + 4 +
-         book.config.part_count * kPartBytes + 4 + book.event_count() * kEventBytes + 4;
+  return kHeader + kFixed + 1 + kMaxProfiles * kProfileBytes + 4 +
+         book.config.schedule_count * kScheduleBytes + 4 + book.config.part_count * kPartBytes + 4 +
+         book.event_count() * kEventBytes + 4;
 }
 
 size_t encode(const Book& book, uint8_t* out, size_t room) {
@@ -230,7 +231,8 @@ size_t encode(const Book& book, uint8_t* out, size_t room) {
 
 Decoded decode(const uint8_t* data, size_t size, Book* book) {
   book->clear();
-  if (size < kHeader + 4 || size > kMaxFile || memcmp(data, kMagic, sizeof(kMagic))) return kCorrupt;
+  if (size < kHeader + 4 || size > kMaxFile || memcmp(data, kMagic, sizeof(kMagic)))
+    return kCorrupt;
   Reader head = {data + sizeof(kMagic), data + kHeader, true};
   const uint16_t schema = head.u16();
   const uint16_t zero = head.u16();

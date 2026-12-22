@@ -15,9 +15,15 @@ const char kBackup[] = "garagebook-backup.dat";
 }  // namespace
 
 Store::Store(Disk& disk)
-    : disk_(disk), state_(kWaiting), main_there_(false), main_damaged_(false), previous_damaged_(false),
+    : disk_(disk),
+      state_(kWaiting),
+      main_there_(false),
+      main_damaged_(false),
+      previous_damaged_(false),
       buffer_(static_cast<uint8_t*>(malloc(kMaxFile))) {}
-Store::~Store() { free(buffer_); }
+Store::~Store() {
+  free(buffer_);
+}
 
 Loaded Store::read(const char* name, Book* book) {
   size_t size = 0;
@@ -66,8 +72,10 @@ bool Store::move_damaged() {
     do snprintf(to, sizeof(to), "garagebook-damaged-%u.dat", n);
     while (disk_.exists(to) && ++n <= 99);
     if (n > 99 || disk_.rename(from[i], to) != kDiskOk) return false;
-    if (i == 0) main_damaged_ = main_there_ = false;
-    else previous_damaged_ = false;
+    if (i == 0)
+      main_damaged_ = main_there_ = false;
+    else
+      previous_damaged_ = false;
   }
   return true;
 }
@@ -111,6 +119,8 @@ Saved Store::back_up(const Book& book) {
   return disk_.settle() == kDiskOk ? kSaved : kNotConfirmed;
 }
 
-Loaded Store::read_backup(Book* book) { return read(kBackup, book); }
+Loaded Store::read_backup(Book* book) {
+  return read(kBackup, book);
+}
 
 }  // namespace garage

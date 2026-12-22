@@ -34,8 +34,12 @@ struct Reading {
   }
 };
 
-inline Mm mm_per(Unit unit) { return unit == kMiles ? kMmPerMile : kMmPerKm; }
-inline const char* unit_name(Unit unit) { return unit == kMiles ? "mi" : "km"; }
+inline Mm mm_per(Unit unit) {
+  return unit == kMiles ? kMmPerMile : kMmPerKm;
+}
+inline const char* unit_name(Unit unit) {
+  return unit == kMiles ? "mi" : "km";
+}
 
 /* False when `units` is negative or above kMaxUnits. */
 bool to_mm(int32_t units, Unit unit, Mm* out);

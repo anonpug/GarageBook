@@ -14,6 +14,8 @@ int32_t to_units(Mm mm, Unit unit) {
   return static_cast<int32_t>(mm >= 0 ? (mm + per / 2) / per : -((-mm + per / 2) / per));
 }
 
-int32_t to_units_down(Mm mm, Unit unit) { return static_cast<int32_t>(mm / mm_per(unit)); }
+int32_t to_units_down(Mm mm, Unit unit) {
+  return static_cast<int32_t>(mm / mm_per(unit));
+}
 
 }  // namespace garage

@@ -22,13 +22,16 @@ static int32_t ymd(int y, int m, int d) {
   const Civil c = {y, m, d};
   return days_from_civil(c);
 }
-static Mm mi(int32_t n) { return n * kMmPerMile; }
+static Mm mi(int32_t n) {
+  return n * kMmPerMile;
+}
 
 static Applied add(Book& b, unsigned item, Action a, Reading odo, Date date, uint32_t link = 0,
                    LinkKind how = kNoLink, EventKind kind = kServiceEvent) {
   Txn t = b.begin();
   Txn::Item& i = t.items[t.count++];
-  i.kind = kind, i.action = a, i.item = item, i.odo = odo, i.date = date, i.link = link, i.link_kind = how;
+  i.kind = kind, i.action = a, i.item = item, i.odo = odo, i.date = date, i.link = link,
+  i.link_kind = how;
   return b.apply(t);
 }
 static uint32_t add_part(Book& b, unsigned preset, Reading odo, Date date) {
@@ -40,7 +43,9 @@ static uint32_t add_part(Book& b, unsigned preset, Reading odo, Date date) {
   CHECK(b.apply(t) == kApplied);
   return b.config.parts[b.config.part_count - 1].id;
 }
-static uint32_t last_id(const Book& b) { return b.event(b.event_count() - 1).id; }
+static uint32_t last_id(const Book& b) {
+  return b.event(b.event_count() - 1).id;
+}
 
 static void dates() {
   CHECK(ymd(1970, 1, 1) == 0 && ymd(2000, 3, 1) == 11017);
@@ -159,13 +164,16 @@ static void due_reference() {
     b.config.settings.lead = static_cast<Mm>(roll(12)) * kMmPerKm;
     b.config.settings.lead_days = static_cast<uint16_t>(roll(40));
     b.config.settings.reminders = roll(4) != 0;
-    b.config.profiles[0].odo = roll(6) ? Reading::at(static_cast<Mm>(roll(120)) * kMmPerKm) : Reading::none();
-    const Date today = roll(6) ? Date::at(ymd(2026, 1, 1) + static_cast<int32_t>(roll(420))) : Date::none();
+    b.config.profiles[0].odo =
+        roll(6) ? Reading::at(static_cast<Mm>(roll(120)) * kMmPerKm) : Reading::none();
+    const Date today =
+        roll(6) ? Date::at(ymd(2026, 1, 1) + static_cast<int32_t>(roll(420))) : Date::none();
     bool over = false, now = false, soon = false, unknown = false;
     const bool lead = b.config.settings.reminders;
     if (s->every) {
       const Reading r = b.config.profiles[0].odo;
-      if (!e.odo.known || !r.known || r.mm < e.odo.mm) unknown = true;
+      if (!e.odo.known || !r.known || r.mm < e.odo.mm)
+        unknown = true;
       else {
         const Mm gone = r.mm - e.odo.mm;
         over |= gone > s->every, now |= gone == s->every;
@@ -173,7 +181,8 @@ static void due_reference() {
       }
     }
     if (s->months) {
-      if (!e.date.known || !today.known || today.day < e.date.day) unknown = true;
+      if (!e.date.known || !today.known || today.day < e.date.day)
+        unknown = true;
       else {
         Civil c = civil_from_days(e.date.day);
         for (unsigned m = 0; m < s->months; ++m)
@@ -185,7 +194,11 @@ static void due_reference() {
       }
     }
     const Status want = !s->every && !s->months ? kTrackOnly
-                        : over ? kOverdue : now ? kDueNow : soon ? kSoon : unknown ? kUnknown : kNotDue;
+                        : over                  ? kOverdue
+                        : now                   ? kDueNow
+                        : soon                  ? kSoon
+                        : unknown               ? kUnknown
+                                                : kNotDue;
     const DueInfo d = b.due(*s, today);
     CHECK(d.status == want);
     CHECK(want == kTrackOnly || d.partial == unknown);
@@ -215,7 +228,8 @@ static void history() {
   const uint32_t first = b.event(0).id;
   CHECK(add(b, 1, kServiced, Reading::at(mi(5000)), Date::at(ymd(2026, 6, 1))) == kApplied);
   const uint32_t second = last_id(b);
-  CHECK(add(b, 1, kServiced, Reading::at(mi(900)), Date::at(ymd(2025, 1, 1)), second, kCorrects) == kApplied);
+  CHECK(add(b, 1, kServiced, Reading::at(mi(900)), Date::at(ymd(2025, 1, 1)), second, kCorrects) ==
+        kApplied);
   const uint32_t fixed = last_id(b);
   CHECK(b.event(1).odo.mm == mi(5000) && !b.current(1));
   CHECK(b.replaced_by(1)->id == fixed);
@@ -258,7 +272,8 @@ static void parts() {
   t.part.preset = 80;
   t.items[0].kind = t.items[1].kind = kPartEvent;
   t.items[0].item = old, t.items[0].action = kRemoved, t.items[0].odo = Reading::at(mi(18000));
-  t.items[1].new_part = true, t.items[1].action = kInstalled, t.items[1].odo = Reading::at(mi(18000));
+  t.items[1].new_part = true, t.items[1].action = kInstalled,
+  t.items[1].odo = Reading::at(mi(18000));
   CHECK(b.apply(t) == kApplied);
   const uint32_t now = b.config.parts[1].id;
   u = b.usage(*b.part(old));
@@ -268,24 +283,31 @@ static void parts() {
   CHECK(add(b, now, kInstalled, Reading::none(), Date::none(), 0, kNoLink, kPartEvent) == kRefused);
   // Only the newest fitting or removal can be voided.
   CHECK(!b.may_void(0) && b.may_void(1));
-  CHECK(add(b, old, kInstalled, Reading::none(), Date::none(), b.event(0).id, kVoids, kPartEvent) == kRefused);
-  CHECK(add(b, old, kRemoved, Reading::none(), Date::none(), b.event(1).id, kVoids, kPartEvent) == kApplied);
+  CHECK(add(b, old, kInstalled, Reading::none(), Date::none(), b.event(0).id, kVoids, kPartEvent) ==
+        kRefused);
+  CHECK(add(b, old, kRemoved, Reading::none(), Date::none(), b.event(1).id, kVoids, kPartEvent) ==
+        kApplied);
   CHECK(b.usage(*b.part(old)).fitted);
 
   // G27: a wheel set over two seasons, then one with a gap.
   const uint32_t w = add_part(b, 62, Reading::at(mi(1000)), Date::none());
-  CHECK(add(b, w, kRemoved, Reading::at(mi(4000)), Date::none(), 0, kNoLink, kPartEvent) == kApplied);
-  CHECK(add(b, w, kInstalled, Reading::at(mi(9000)), Date::none(), 0, kNoLink, kPartEvent) == kApplied);
+  CHECK(add(b, w, kRemoved, Reading::at(mi(4000)), Date::none(), 0, kNoLink, kPartEvent) ==
+        kApplied);
+  CHECK(add(b, w, kInstalled, Reading::at(mi(9000)), Date::none(), 0, kNoLink, kPartEvent) ==
+        kApplied);
   const uint32_t refit = last_id(b);
-  CHECK(add(b, w, kRemoved, Reading::at(mi(11000)), Date::none(), 0, kNoLink, kPartEvent) == kApplied);
+  CHECK(add(b, w, kRemoved, Reading::at(mi(11000)), Date::none(), 0, kNoLink, kPartEvent) ==
+        kApplied);
   u = b.usage(*b.part(w));
   CHECK(u.complete && u.distance == mi(5000) && u.fittings == 2);
   // A correction keeps its place between the others.
-  CHECK(add(b, w, kInstalled, Reading::at(mi(10000)), Date::none(), refit, kCorrects, kPartEvent) == kApplied);
+  CHECK(add(b, w, kInstalled, Reading::at(mi(10000)), Date::none(), refit, kCorrects, kPartEvent) ==
+        kApplied);
   u = b.usage(*b.part(w));
   CHECK(!u.fitted && u.complete && u.distance == mi(4000));
   CHECK(add(b, w, kInstalled, Reading::none(), Date::none(), 0, kNoLink, kPartEvent) == kApplied);
-  CHECK(add(b, w, kRemoved, Reading::at(mi(15000)), Date::none(), 0, kNoLink, kPartEvent) == kApplied);
+  CHECK(add(b, w, kRemoved, Reading::at(mi(15000)), Date::none(), 0, kNoLink, kPartEvent) ==
+        kApplied);
   u = b.usage(*b.part(w));
   CHECK(!u.complete && u.any_distance && u.distance == mi(4000));
 }
@@ -302,15 +324,19 @@ static void fill(Book& b, unsigned events) {
   unsigned tries = 0;
   while (b.event_count() < events && ++tries < events * 20) {
     b.config.active = static_cast<uint8_t>(roll(2));
-    const Reading odo = roll(4) ? Reading::at(mi(static_cast<int32_t>(roll(200000)))) : Reading::none();
-    const Date date = roll(4) ? Date::at(ymd(2015, 1, 1) + static_cast<int32_t>(roll(4300))) : Date::none();
+    const Reading odo =
+        roll(4) ? Reading::at(mi(static_cast<int32_t>(roll(200000)))) : Reading::none();
+    const Date date =
+        roll(4) ? Date::at(ymd(2015, 1, 1) + static_cast<int32_t>(roll(4300))) : Date::none();
     const uint32_t kind = roll(10);
     if (kind < 6) {
-      add(b, catalog_at(roll(static_cast<uint32_t>(catalog_count()))).id, static_cast<Action>(roll(kActions)), odo, date);
+      add(b, catalog_at(roll(static_cast<uint32_t>(catalog_count()))).id,
+          static_cast<Action>(roll(kActions)), odo, date);
     } else if (kind < 7 && b.config.part_count < kMaxParts) {
       add_part(b, part_preset_at(roll(static_cast<uint32_t>(part_preset_count()))).id, odo, date);
     } else if (kind < 9 && b.config.part_count) {
-      add(b, 1 + roll(b.config.part_count), static_cast<Action>(roll(kActions)), odo, date, 0, kNoLink, kPartEvent);
+      add(b, 1 + roll(b.config.part_count), static_cast<Action>(roll(kActions)), odo, date, 0,
+          kNoLink, kPartEvent);
     } else if (b.event_count()) {
       const Event e = b.event(roll(b.event_count()));
       add(b, e.item, static_cast<Action>(e.action), odo, date, e.id, roll(2) ? kCorrects : kVoids,
@@ -348,13 +374,15 @@ static void files() {
   unsigned refused = 0;
   for (int n = 0; n < 60000; ++n) {
     std::vector<uint8_t> w = v;
-    for (uint32_t k = 1 + roll(3); k; --k) w[24 + roll(static_cast<uint32_t>(w.size()) - 28)] = static_cast<uint8_t>(roll(256));
+    for (uint32_t k = 1 + roll(3); k; --k)
+      w[24 + roll(static_cast<uint32_t>(w.size()) - 28)] = static_cast<uint8_t>(roll(256));
     const uint32_t crc = crc32(&w[0], w.size() - 4);
     for (int i = 0; i < 4; ++i) w[w.size() - 4 + i] = static_cast<uint8_t>(crc >> (8 * i));
     const Decoded d = decode(&w[0], w.size(), &b);
     if (d == kDecoded) {
       CHECK(b.consistent() && bytes_of(b) == w);
-      for (uint32_t i = 0; i < b.config.schedule_count; ++i) b.due(b.config.schedules[i], Date::at(20000));
+      for (uint32_t i = 0; i < b.config.schedule_count; ++i)
+        b.due(b.config.schedules[i], Date::at(20000));
       for (uint32_t i = 0; i < b.config.part_count; ++i) b.usage(b.config.parts[i]);
     } else {
       ++refused;
@@ -369,7 +397,8 @@ static void files() {
   // G17: full, and what a full book weighs.
   a.clear();
   while (add(a, 1 + a.event_count() % 20, a.event_count() % 20 == 7 ? kServiced : kInspected,
-             Reading::at(mi(static_cast<int32_t>(a.event_count()))), Date::none()) == kApplied) {}
+             Reading::at(mi(static_cast<int32_t>(a.event_count()))), Date::none()) == kApplied) {
+  }
   CHECK(a.event_count() == kMaxEvents);
   CHECK(add(a, 1, kServiced, Reading::none(), Date::none()) == kBookFull);
   CHECK(encoded_size(a) < kMaxFile / 2);
@@ -378,12 +407,14 @@ static void files() {
 static void car() {
   // G20: standing still is only a new 0, for three seconds.
   Standstill s;
-  const char *zero = "{\"speedActual\":0}", *fast = "{\"speedActual\":12}", *none = "{\"speedActual\":-1}";
+  const char *zero = "{\"speedActual\":0}", *fast = "{\"speedActual\":12}",
+             *none = "{\"speedActual\":-1}";
   CHECK(s.motion(0) == kMotionUnknown);
   s.sample(zero, 7, 1000);
   CHECK(s.motion(1000) == kMotionUnknown);  // may be from before
   s.sample(zero, 8, 2000);
-  CHECK(s.motion(2000) == kStandingStill && s.motion(5000) == kStandingStill && s.motion(5001) == kMotionUnknown);
+  CHECK(s.motion(2000) == kStandingStill && s.motion(5000) == kStandingStill &&
+        s.motion(5001) == kMotionUnknown);
   s.sample(none, 9, 2500);
   CHECK(s.motion(2500) == kStandingStill);
   s.sample(zero, 9, 4000);  // the same sequence is nothing new
@@ -396,11 +427,18 @@ static void car() {
   s.forget();
   s.sample(zero, 11, 7100);
   CHECK(s.motion(7100) == kMotionUnknown);
-  static const char* const bad[] = {"", "{\"speedActual\":}", "{\"speedActual\":00}", "{\"speedActual\":65536}",
-                                    "{\"speedActual\":0", "{\"speedActual\":0} ", "{\"speedActual\":99999999999}",
-                                    "{\"speedActual\": 0}", "{\"speedDisplayed\":0}"};
+  static const char* const bad[] = {"",
+                                    "{\"speedActual\":}",
+                                    "{\"speedActual\":00}",
+                                    "{\"speedActual\":65536}",
+                                    "{\"speedActual\":0",
+                                    "{\"speedActual\":0} ",
+                                    "{\"speedActual\":99999999999}",
+                                    "{\"speedActual\": 0}",
+                                    "{\"speedDisplayed\":0}"};
   unsigned speed;
-  for (unsigned i = 0; i < sizeof(bad) / sizeof(*bad); ++i) CHECK(!Standstill::parse(bad[i], &speed));
+  for (unsigned i = 0; i < sizeof(bad) / sizeof(*bad); ++i)
+    CHECK(!Standstill::parse(bad[i], &speed));
 
   // G06: the clock is believed only when it fits what is known.
   Book b;

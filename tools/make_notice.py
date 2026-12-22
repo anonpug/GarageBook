@@ -5,9 +5,7 @@
 Ours (MPL-2.0), the third-party notices of the NBT App SDK it links
 (NBT_SDK_DIR, default ../sdk), and picolibc, which the NBT toolchain's
 runtime links statically (NBT_TOOLCHAIN, default the SDK's installed
-release). Add to `parts` the licence and the notices of what the application
-bundles (an upstream project, a library), read from the submodule's own
-files, never retyped. Run again (`make notice`) when a dependency, the SDK or
+release). Run again (`make notice`) when a dependency, the SDK or
 the toolchain changes; with --check (`make test`), fails when the file is out
 of date.
 """
@@ -21,14 +19,13 @@ ROOT = Path(__file__).resolve().parents[1]
 SDK = Path(os.environ.get("NBT_SDK_DIR", ROOT.parent / "sdk"))
 RULE = "\n" + "=" * 72 + "\n\n"
 
-HEADER = """NBTFoundry
-
-NBTFoundry template
-Copyright (c) 2026 Fabien Poussin
+HEADER = """GarageBook for NBT Manager
+Copyright (c) 2026 anonpug and the GarageBook contributors
+Built from the NBTFoundry application template, Copyright (c) 2026 Fabien Poussin (MPL-2.0)
 Original software: MPL-2.0. You may redistribute and modify it under that license.
 This software comes WITHOUT ANY WARRANTY, to the extent permitted by law.
-Original NBTFoundry artwork: MPL-2.0. Trademark rights are separate.
-Source: https://github.com/NBTFoundry/template
+Not affiliated with or approved by BMW. Trademark rights are separate.
+Source: https://github.com/anonpug/GarageBook
 When redistributing binaries, include applicable notices and provide the source required by the component licenses.
 """
 

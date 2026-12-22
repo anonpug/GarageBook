@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 /* Saves with the power cut, the disk full or a file damaged at every step
  * (plan G14, G15, G16, G25), on a pretend disk and then on a real folder. */
-#include <map>
 #include <string.h>
 #include <string>
 #include <sys/stat.h>
@@ -10,51 +9,10 @@
 
 #include "check.hpp"
 #include "core/codec.hpp"
+#include "fake_disk.hpp"
 #include "store/store.hpp"
 
 using namespace garage;
-
-typedef std::map<std::string, std::vector<uint8_t> > Files;
-
-/* Every call is a step; at `stop` it fails and, with `power_cut`, all after it
- * do too. A write stopped by the power leaves half a file. */
-class FakeDisk : public Disk {
- public:
-  Files files;
-  int step, stop;
-  bool power_cut;
-  FakeDisk() : step(0), stop(-1), power_cut(false) {}
-  bool ok() {
-    const int now = step++;
-    return stop < 0 || (power_cut ? now < stop : now != stop);
-  }
-  DiskResult read(const char* name, uint8_t* out, size_t room, size_t* size) {
-    if (!files.count(name)) return kDiskMissing;
-    const std::vector<uint8_t>& f = files[name];
-    *size = f.size() > room ? room + 1 : f.size();
-    if (!f.empty()) memcpy(out, &f[0], *size > room ? room : *size);
-    return kDiskOk;
-  }
-  DiskResult write(const char* name, const uint8_t* data, size_t size) {
-    const bool first = stop < 0 || step <= stop || !power_cut;
-    if (ok()) {
-      files[name] = std::vector<uint8_t>(data, data + size);
-      return kDiskOk;
-    }
-    if (first && power_cut) files[name] = std::vector<uint8_t>(data, data + size / 2);
-    return kDiskError;
-  }
-  DiskResult rename(const char* from, const char* to) {
-    if (!ok()) return kDiskError;
-    if (!files.count(from)) return kDiskMissing;
-    files[to] = files[from];
-    files.erase(from);
-    return kDiskOk;
-  }
-  DiskResult settle() { return ok() ? kDiskOk : kDiskError; }
-  DiskResult remove(const char* name) { return files.erase(name) ? kDiskOk : kDiskMissing; }
-  bool exists(const char* name) { return files.count(name) != 0; }
-};
 
 static void service(Book& b) {
   Txn t = b.begin();
@@ -111,18 +69,24 @@ static void cuts() {
         Book c;
         CHECK(c.init());
         const Loaded l2 = again.load(&c);
-        if (r != kNotSaved) CHECK(l2 == kLoadedBook && c.event_count() == before + 1);
-        else if (damaged == 0) CHECK(l2 == kLoadedBook && c.event_count() == before);
-        else if (damaged == 1) CHECK((l2 == kUsePrevious || l2 == kLoadedBook) && c.event_count() == before);
-        else CHECK(l2 == kDamaged || l2 == kFirstRun);
+        if (r != kNotSaved)
+          CHECK(l2 == kLoadedBook && c.event_count() == before + 1);
+        else if (damaged == 0)
+          CHECK(l2 == kLoadedBook && c.event_count() == before);
+        else if (damaged == 1)
+          CHECK((l2 == kUsePrevious || l2 == kLoadedBook) && c.event_count() == before);
+        else
+          CHECK(l2 == kDamaged || l2 == kFirstRun);
         // The damaged bytes are still there, under one name or another.
         if (damaged) {
           bool kept = false;
-          for (Files::iterator i = d.files.begin(); i != d.files.end(); ++i) kept |= i->second == bad;
+          for (Files::iterator i = d.files.begin(); i != d.files.end(); ++i)
+            kept |= i->second == bad;
           CHECK(kept);
         }
         // After a refused save the same save works.
-        if (r == kNotSaved && !cut) CHECK(s.save(&b) == kSaved && stored(d, kLoadedBook) == before + 1);
+        if (r == kNotSaved && !cut)
+          CHECK(s.save(&b) == kSaved && stored(d, kLoadedBook) == before + 1);
       }
   CHECK(outcomes[kSaved] && outcomes[kNotSaved] && outcomes[kNotConfirmed]);
 }
@@ -154,7 +118,8 @@ static void newer_and_backup() {
   for (int i = 0; i < 4; ++i) f[f.size() - 4 + i] = static_cast<uint8_t>(crc >> (8 * i));
   const Files all = d.files;
   Store t(d);
-  CHECK(t.load(&c) == kWrittenByNewer && !t.writable() && t.save(&c) == kNotSaved && d.files == all);
+  CHECK(t.load(&c) == kWrittenByNewer && !t.writable() && t.save(&c) == kNotSaved &&
+        d.files == all);
   // An endless file is damage, not a crash.
   f.assign(kMaxFile + 100, 0);
   CHECK(t.load(&c) == kUsePrevious);
@@ -184,7 +149,8 @@ static void real_folder() {
   CHECK(!truncate((base + "/garagebook.dat").c_str(), 30));
   CHECK(stored(d, kUsePrevious) == 2);
   // A folder in the file's place is not a first run.
-  CHECK(!unlink((base + "/garagebook.dat").c_str()) && !mkdir((base + "/garagebook.dat").c_str(), 0700));
+  CHECK(!unlink((base + "/garagebook.dat").c_str()) &&
+        !mkdir((base + "/garagebook.dat").c_str(), 0700));
   stored(d, kUnreadable);
   CHECK(!rmdir((base + "/garagebook.dat").c_str()));
   static const char* const names[] = {"garagebook-previous.dat", "garagebook-backup.dat"};
