@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 # Unsigned description for NBT Manager's tools/package.py (one argument per
-# line); `make package` adds the version, sequence, key, output and payload.
+# line); `make package` adds the version, sequence, key, output, payload and
+# the notices of everything in it (--assets, which the catalog refuses here).
 # The payload is a module built with the NBT toolchain, run by NBT Manager's
 # nbt-runner. It reads three values of the car: its odometer, and the speed and
 # the gear to lock editing while it is driven. It sends the car nothing.
@@ -44,6 +45,3 @@ Source, licences and problems: https://github.com/anonpug/GarageBook
 release/icon.png
 --name
 GarageBook
-# The notices of everything in the payload go with it.
---assets
-legal
