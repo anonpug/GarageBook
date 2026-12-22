@@ -65,14 +65,17 @@ struct Car {
   Notebook n;
   uint64_t now;
   Motion motion;
-  Car() : store(disk), n(store), now(1000), motion(kStandingStill) {
+  Reading odometer;  // the car's own
+  Car() : store(disk), n(store), now(1000), motion(kStandingStill), odometer(Reading::none()) {
     CHECK(n.start(true));
+    n.set_rows(kPanelRows);
     pass();
   }
   void pass() {
     for (int i = 0; i < 2; ++i) {
       now += 500;
       const Civil today = {2026, 12, 22};
+      n.car(false, odometer);
       n.tick(now, motion, days_from_civil(today));
       n.view();
       n.presented();
@@ -92,16 +95,23 @@ struct Car {
       while (n.view().focus) key(kTurnLeft);
     for (int i = 0;; ++i) {
       const View& w = n.view();
-      if (!strcmp(w.layout == kHomeLayout ? w.home.buttons[w.focus]
-                                          : w.rows[w.focus - w.row_first].text,
-                  text))
-        break;
+      const char* here = "";
+      if (w.layout != kHomeLayout)
+        here = w.rows[w.focus - w.row_first].text;
+      else if (w.focus < kHomeButtons)
+        here = w.home.buttons[w.focus];
+      else if (w.focus == kOdometerSlot)
+        here = "Odometer";
+      if (!strcmp(here, text)) break;
       if (i > 60) fprintf(stderr, "no \"%s\" on \"%s\"\n", text, w.title);
       CHECK(i <= 60);
       key(kTurnRight);
     }
     key(kPress);
     if (n.view().dialog.shown && !strcmp(n.view().dialog.title, "Is the car parked?")) key(kPress);
+  }
+  void home() {
+    while (n.view().layout != kHomeLayout) key(kBackKey);
   }
   void confirm() {
     while (n.view().picker.button < 0) key(kPress);
@@ -191,7 +201,23 @@ static void all(const char* dir, int width, int height) {
   c.disk.files = files;
   CHECK(c.n.start(true));
   c.quiet();
+  s.take(c.n, "home-by-hand");
+  c.odometer = Reading::at(139100 * kMmPerKm);
+  c.pass();
+  c.quiet();
   s.take(c.n, "home");
+  c.key(kTurnLeft);
+  s.take(c.n, "home-odometer");
+  c.key(kTurnLeft, 4);
+  s.take(c.n, "home-job");
+  c.press("Odometer");
+  s.take(c.n, "mileage");
+  c.press("Read from the car");
+  c.quiet();
+  s.take(c.n, "mileage-by-hand");
+  c.press("Read from the car");
+  c.quiet();
+  c.key(kBackKey);
   c.motion = kMoving;
   c.pass();
   s.take(c.n, "home-moving");
@@ -204,18 +230,14 @@ static void all(const char* dir, int width, int height) {
   c.press("Schedule");
   c.key(kTurnRight);
   s.take(c.n, "schedule");
-  c.key(kBackKey);
-  s.take(c.n, "schedule-tabs");
-  c.key(kPress);
   c.press("Brake fluid");
   s.take(c.n, "item");
   c.press("Every distance");
   s.take(c.n, "choose");
   c.press("Another value");
   s.take(c.n, "picker-number");
-  c.key(kBackKey, 5);
-  CHECK(c.n.view().layout == kHomeLayout);
-  c.press("Log job");
+  c.home();
+  c.press("Log a job");
   s.take(c.n, "log");
   c.press("Oil and filter");
   c.press("Engine oil");
@@ -230,12 +252,12 @@ static void all(const char* dir, int width, int height) {
   c.key(kBackKey);
   c.press("Mileage then");
   s.take(c.n, "picker-mileage");
-  c.confirm();
+  c.key(kBackKey);
   c.press("Review");
   s.take(c.n, "review");
   c.press("Save");
   s.take(c.n, "saved");
-  c.key(kBackKey, 2);
+  c.home();
   c.press("Parts");
   c.key(kTurnRight, 2);
   s.take(c.n, "parts");
@@ -246,7 +268,7 @@ static void all(const char* dir, int width, int height) {
   c.key(kBackKey, 2);
   c.press("Add a part");
   s.take(c.n, "part-groups");
-  c.key(kBackKey, 3);
+  c.home();
   c.press("History");
   c.key(kTurnRight, 3);
   s.take(c.n, "history");
@@ -254,7 +276,7 @@ static void all(const char* dir, int width, int height) {
   s.take(c.n, "record");
   c.press("Void it");
   s.take(c.n, "void");
-  c.key(kBackKey, 4);
+  c.home();
   c.press("Settings");
   s.take(c.n, "settings");
   c.press("Vehicles");
@@ -270,7 +292,7 @@ static void all(const char* dir, int width, int height) {
     s.take(c.n, "help");
     c.key(kTurnRight);
   }
-  c.key(kBackKey, 3);
+  c.home();
   c.disk.files["garagebook.dat"][30] ^= 1;
   c.disk.files["garagebook-previous.dat"] = files["garagebook.dat"];
   CHECK(c.n.start(true));
@@ -300,7 +322,7 @@ static void all(const char* dir, int width, int height) {
         store.save(&b) == kSaved);
   CHECK(c.n.start(true));
   s.take(c.n, "long-home");
-  const char* const pages[] = {"Schedule", "Log job", "Parts", "History", "Settings"};
+  const char* const pages[] = {"Schedule", "Log a job", "Parts", "History", "Settings"};
   for (int p = 0; p < 5; ++p) {
     c.press(pages[p]);
     const uint32_t total = c.n.view().row_total;

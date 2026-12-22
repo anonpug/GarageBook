@@ -26,9 +26,12 @@ static const unsigned kMaxParts = 400;
 static const unsigned kMaxTxnEvents = 8;
 static const unsigned kMaxMonths = 240;
 
-/* Where a value came from. Stored: never renumber. Only the owner's own
- * confirmation exists today; an automatic reading would be another value. */
-enum Source { kFromOwner = 1 };
+/* Where a mileage came from. Stored: never renumber. */
+enum Source { kFromOwner = 1, kFromCar = 2 };
+static const uint8_t kNoCar = 0xff;
+/* The car counts whole kilometres and the owner may type miles: the same
+ * moment can differ by this much. */
+static const Mm kSameMm = 2 * kMmPerKm;
 
 enum EventKind { kServiceEvent = 1, kPartEvent = 2 };
 enum LinkKind { kNoLink = 0, kCorrects = 1, kVoids = 2 };
@@ -49,8 +52,9 @@ struct Event {
 
 struct Profile {
   bool used;
-  Reading odo;  // the last reading the owner confirmed for this car
+  Reading odo;  // the last mileage known for this car
   Date odo_date;
+  uint8_t odo_source;  // a Source
 };
 
 struct Schedule {
@@ -94,6 +98,7 @@ struct Config {
   uint64_t generation;  // raised by each save
   uint32_t next_event, next_txn, next_part;
   uint8_t active;  // a profile's index
+  uint8_t here;    // the one this head unit is in, whose mileage it reads; kNoCar: by hand
   Settings settings;
   Profile profiles[kMaxProfiles];
   uint32_t schedule_count, part_count;
@@ -105,7 +110,8 @@ struct Config {
 struct Txn {
   struct Item {
     uint8_t kind, action, link_kind;
-    uint32_t item;  // a catalog id or a part's id
+    uint8_t source;  // of the mileage; 0: the owner
+    uint32_t item;   // a catalog id or a part's id
     uint32_t link;
     bool new_part;  // `item` is the part this transaction adds
     Reading odo;
@@ -189,6 +195,8 @@ class Book {
   const Part* part(uint32_t id) const;
   Part* part(uint32_t id);
 
+  /* Whether record `a` is of a later job than `b`. */
+  bool later(uint32_t a, uint32_t b) const;
   const Event* last_service(uint8_t profile, uint16_t item, uint8_t actions) const;
   DueInfo due(const Schedule& s, Date today) const;
   Usage usage(const Part& p) const;
@@ -199,6 +207,9 @@ class Book {
 
   /* The active car's reading. False when `mm` is out of range. */
   bool confirm_odometer(Mm mm, Date date);
+  /* What the car's own odometer says now, for the car it belongs to. True
+   * when that changed the book. Records are never touched. */
+  bool car_odometer(Mm mm, Date today);
 
  private:
   Book(const Book&);
@@ -212,7 +223,6 @@ class Book {
   bool link_ok(const Event& e) const;
   bool event_ok(const Event& e) const;
   void push(const Event& e);
-  bool later(uint32_t a, uint32_t b) const;
   /* The part's newest fitting or removal that counts; -1. */
   int last_move(uint32_t part) const;
 

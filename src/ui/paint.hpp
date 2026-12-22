@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 /* Draws a View in MEthanol's look (github.com/anonpug/MEthanol-NBT-Manager,
- * src/dashboard.hpp and src/fuel_menu.hpp): the same 1280 x 480 layout, panels,
- * gauge, page tabs, colours and fonts, scaled to the screen the same way. */
+ * src/dashboard.hpp and src/fuel_menu.hpp): its colours, fonts, panels and
+ * buttons on 1280 x 480 units, scaled to the screen the same way. The layouts
+ * are a service book's. */
 #ifndef GARAGE_UI_PAINT_HPP
 #define GARAGE_UI_PAINT_HPP
 
@@ -11,8 +12,8 @@
 
 namespace garage {
 
-/* Rows that fit the right-hand panel, on every screen. */
-static const unsigned kPanelRows = 6;
+/* Rows that fit the list panel, on every screen. */
+static const unsigned kPanelRows = 7;
 
 class Painter {
  public:

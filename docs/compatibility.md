@@ -19,7 +19,8 @@ GarageBook has not been run in any car. This page says what it was built for and
 | Permission | Why | Without it |
 | --- | --- | --- |
 | Screen and controller | To show the app and use the knob | It cannot run |
-| Car data: `driving.speedActual` only | To tell that the car stands still | The book is read only |
+| Car data: `driving.odometer` | The mileage | You enter it by hand |
+| Car data: `driving.speedActual`, `driving.gear` | To tell that the car stands still and is in Park | Without a speed the book is read only. Without a gear the app asks if the car is parked |
 | Phone screen | The page in the phone app | No phone page |
 | Status, settings, gamepad, touch | Heartbeat text, the debug log setting, other inputs | The rest works |
 
@@ -27,8 +28,9 @@ It sends nothing to the car and does not start by itself.
 
 ## Choices and limits
 
-- **Mileage is entered by hand.** NBT Manager lists an odometer value but documents neither its unit nor how fresh it is, so GarageBook does not use it.
-- **Parked means standing still, plus your word.** GarageBook uses NBT Manager's own standstill rule: a fresh speed of 0 within the last 3 seconds. No document says which value of the gear signal means Park, so the app asks you to confirm it once per stop.
+- **The odometer is read as whole kilometres.** NBT Manager lists `driving.odometer` without a unit. Three other projects agree on kilometres: [BMWConnectedAnalysis](https://github.com/BimmerGestalt/BMWConnectedAnalysis/blob/main/docs/cds.md), NBTFoundry's [nf-ha-bridge](https://github.com/NBTFoundry/nf-ha-bridge) and a [gauge app](https://github.com/MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2) that was checked in an EntryNav2 car. GarageBook itself has not been checked, so compare its mileage with the cluster once. In miles the two can differ by 1.
+- **An odd value is not taken.** GarageBook uses a total only when two readings in a row agree, and ignores 0 and anything above 2,000,000 km. The car's total then replaces one entered by hand. Saved records never change.
+- **Parked means standing still and in Park.** Standing still is NBT Manager's own rule: a fresh speed of 0 within the last 3 seconds. Gear 3 is taken as Park, from the same projects. With any other gear value the app asks you to confirm once per stop that the car is parked, as in a car with a manual gearbox.
 - **The date is the head unit's clock.** It is not used when it is earlier than this version or than a date already in the book. Due dates then show as unknown.
 - **Screens** were drawn at 800×480, 1024×480, 1280×480, 1440×540 and 1920×720 with no text cut.
 - **English only.** The accent color is chosen in the app.

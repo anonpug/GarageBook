@@ -133,7 +133,8 @@ class UserLaunchTest(unittest.TestCase):
         self.page.touch()
         self.events.touch()
         self.x, self.display = xvfb()
-        self.speed, self.quiet = 0, threading.Event()
+        self.speed, self.gear, self.odometer = 0, 1, None
+        self.quiet = threading.Event()
         self.feeding = threading.Event()
         self.feeding.set()
         self.car = threading.Thread(target=self.drive, daemon=True)
@@ -149,15 +150,18 @@ class UserLaunchTest(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def drive(self):
-        """iDrive's speed, a new value every 0.2 s, as NBT Manager writes it."""
+        """The car's values, new every 0.2 s, as NBT Manager writes them."""
         n = 0
         while not self.quiet.wait(0.2):
             if not self.feeding.is_set():
                 continue
             n += 1
-            temporary = self.tmp / "cds-new"
-            temporary.write_text(f'{n} {{"speedActual":{self.speed}}}\n')
-            temporary.rename(self.cds / "nbt-bridge1-cds-driving.speedActual")
+            for name, value in (("speedActual", self.speed), ("gear", self.gear), ("odometer", self.odometer)):
+                if value is None:
+                    continue
+                temporary = self.tmp / "cds-new"
+                temporary.write_text(f'{n} {{"{name}":{value}}}\n')
+                temporary.rename(self.cds / f"nbt-bridge1-cds-driving.{name}")
 
     def start(self, book="book: first run, 0 records"):
         for end in (self.app_end, self.controller):
@@ -214,36 +218,43 @@ class UserLaunchTest(unittest.TestCase):
         app.wait(r"motion: 1")
         self.turn(4)
         self.tap(PRESS)  # Done
-        self.tap(PRESS)  # it is parked
+        if self.gear != 3:
+            self.tap(PRESS)  # it is parked
         app.wait(r"disk work took")
         self.assertTrue((self.data / "garagebook.dat").is_file())
 
     def test_a_book_is_kept_between_launches(self):
+        self.gear, self.odometer = 3, 139100  # in Park: nothing is asked
         app = self.start()
+        self.until(lambda: any("read from the car" in w for w in self.widgets()), "no mileage from the car")
         self.set_up(app)
         time.sleep(0.3)
-        # Home: Log job, the first item of the catalog, its mileage.
+        # Home: Log a job, the first item of the catalog. The date and the car's
+        # own mileage are filled in, so the next stop is Review.
         self.tap(PRESS)
         self.turn(6)  # past the five bundles and "Several jobs": engine oil
         self.tap(PRESS)
-        self.tap(PRESS)  # mileage
-        for _ in range(3):
-            self.turn(2)
-            self.tap(PRESS)
-        self.tap(PRESS)
-        self.tap(PRESS)
-        self.tap(PRESS)  # Confirm
         self.tap(PRESS, wait=0.8)  # Review
         self.tap(PRESS)  # Save
         app.wait(r"disk work took")
-        self.until(lambda: any("Car 1, 22,200 mi" in w for w in self.widgets()), f"phone: {self.widgets()}")
+        self.until(lambda: any("Car 1, 86,433 mi, read from the car" in w for w in self.widgets()),
+                   f"phone: {self.widgets()}")
+        # Driven on: shown at once, written when the program ends.
+        before = (self.data / "garagebook.dat").read_bytes()
+        self.odometer = 139200
+        self.until(lambda: any("Car 1, 86,495 mi" in w for w in self.widgets()), f"phone: {self.widgets()}")
+        self.assertEqual((self.data / "garagebook.dat").read_bytes(), before)
         self.assertEqual(app.stop(), 0, app.seen[-20:])
+        self.assertNotEqual((self.data / "garagebook.dat").read_bytes(), before)
 
+        self.odometer = None
+        (self.cds / "nbt-bridge1-cds-driving.odometer").unlink()
         app = self.start("book: loaded, 1 records")
+        self.until(lambda: any("Car 1, 86,495 mi" in w for w in self.widgets()), f"phone: {self.widgets()}")
         # The phone looks at the history; what it sends reaches nothing else.
         self.until(lambda: "choice\tview" in self.page.read_text(), "no phone page")
         self.events.write_text("1\tview\tHistory\n2\trows\t1\n3\trows\t@0\n")
-        self.until(lambda: any(re.match(r"list\trows\t[^\t]+\t1\t0\t1\tEngine oil: Serviced, .*, 22,200 mi$", w)
+        self.until(lambda: any(re.match(r"list\trows\t[^\t]+\t1\t0\t1\tEngine oil: Serviced, .*, 86,433 mi$", w)
                                for w in self.widgets()), "no history on the phone")
         self.events.write_text("4\tview\tSchedule\n5\tfilter\tUnknown\n")
         self.until(lambda: "text\tNothing here." in self.widgets(), "no filter on the phone")
@@ -335,7 +346,7 @@ class PackageTest(unittest.TestCase):
                 out = subprocess.run(command, check=True, capture_output=True, text=True).stdout.splitlines()
                 for line in ("app=garagebook", "bridge=1.11", "bridge-uses=show,controller,runner",
                              "bridge-optional=status,live-settings,gamepad,touch,car-data,companion",
-                             "bridge-cds=driving.speedActual"):
+                             "bridge-cds=driving.speedActual,driving.odometer,driving.gear"):
                     self.assertIn(line, out)
                 data = bytearray(package.read_bytes())
                 data[-1] ^= 1

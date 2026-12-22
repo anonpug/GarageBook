@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: MPL-2.0
 """Draw release/icon.png, GarageBook's NBT Manager menu icon.
 
-MEthanol's tile (BMW orange, rounded, white dotted gauge) around an open
-service book with a tick. Drawn from shapes only (no fonts or other images) at
-4x and reduced, so the file can be remade exactly. Manager wants a
-non-interlaced 256 x 256 8-bit RGBA PNG of at most 128 KiB.
+The same family as MEthanol's icon (the BMW orange tile, bold white shapes, a
+row of dots filled part of the way), with a motif of its own: a closed service
+book with a wrench on its cover, over the dots of a service interval. Drawn
+from shapes only (no fonts or other images) at 4x and reduced, so the file can
+be remade exactly. Manager wants a non-interlaced 256 x 256 8-bit RGBA PNG of
+at most 128 KiB.
 """
 import math
 import sys
@@ -17,7 +19,6 @@ SIZE, SCALE = 256, 4
 TOP, BOTTOM = (0xFF, 0x7A, 0x26), (0xC2, 0x3A, 0x00)  # light top-left, dark bottom-right
 WHITE = (255, 255, 255, 255)
 DIM = (255, 255, 255, 90)
-INK = (0xD8, 0x4A, 0x08, 255)
 
 
 def draw():
@@ -33,34 +34,40 @@ def draw():
     icon = Image.new("RGBA", (n, n), (0, 0, 0, 0))
     icon.paste(tile, (0, 0), mask)
 
-    glyph = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    g = ImageDraw.Draw(glyph)
-    cx, cy, ring, dot = n / 2, n * 0.52, n * 0.36, n * 0.026
-    dots, lit = 27, 19  # MEthanol's 270-degree gauge, filled from its start
-    for i in range(dots):
-        angle = math.radians(135 + 270 * i / (dots - 1))
-        x, y = cx + ring * math.cos(angle), cy + ring * math.sin(angle)
-        g.ellipse((x - dot, y - dot, x + dot, y + dot), fill=WHITE if i < lit else DIM)
+    # The book is a mask: the wrench and the lines cut through to the tile.
+    book = Image.new("L", (n, n), 0)
+    b = ImageDraw.Draw(book)
+    left, top, right, bottom = n * 0.265, n * 0.13, n * 0.735, n * 0.735
+    b.rounded_rectangle((left, top, right, bottom), radius=n * 0.045, fill=255)
+    b.rectangle((left + n * 0.072, top, left + n * 0.088, bottom - n * 0.085), fill=0)  # the spine
+    b.rounded_rectangle((left + n * 0.045, bottom - n * 0.085, right + n * 0.02, bottom - n * 0.038),
+                        radius=n * 0.02, fill=0)  # the pages, seen from below
+    b.rectangle((left + n * 0.075, bottom - n * 0.069, right, bottom - n * 0.054), fill=255)
 
-    # The open book: two pages leaning on the spine.
-    half, high, lean, gap = n * 0.205, n * 0.27, n * 0.035, n * 0.010
-    top = cy - high / 2
-    for side in (-1, 1):
-        inner, outer = cx + side * gap, cx + side * half
-        g.polygon([(inner, top + lean), (outer, top), (outer, top + high), (inner, top + high + lean)], fill=WHITE)
-    # Lines on the left page, a tick on the right one.
-    for i in range(4):
-        y = top + high * (0.22 + 0.2 * i)
-        width = half * (0.62 if i < 3 else 0.4)
-        x = cx - half * 0.82
-        slope = lean / half
-        g.line([(x, y + (half - (cx - x)) * slope), (x + width, y + (half - (cx - x - width)) * slope)], fill=INK,
-               width=int(n * 0.016))
-    tick = [(cx + half * 0.24, cy + high * 0.06), (cx + half * 0.44, cy + high * 0.24), (cx + half * 0.80, cy - high * 0.18)]
-    g.line(tick, fill=INK, width=int(n * 0.030), joint="curve")
-    for x, y in (tick[0], tick[2]):
-        r = n * 0.015
-        g.ellipse((x - r, y - r, x + r, y + r), fill=INK)
+    # The wrench, from its open jaw to the ring at the other end.
+    cx, cy, reach = (left + n * 0.088 + right) / 2, (top + bottom - n * 0.085) / 2, n * 0.125
+    ax, ay = math.cos(math.radians(-50)), math.sin(math.radians(-50))
+    jaw, ring = (cx + ax * reach, cy + ay * reach), (cx - ax * reach, cy - ay * reach)
+
+    def disc(at, radius, fill):
+        b.ellipse((at[0] - radius, at[1] - radius, at[0] + radius, at[1] + radius), fill=fill)
+
+    b.line([jaw, ring], fill=0, width=int(n * 0.056))
+    disc(jaw, n * 0.076, 0)
+    disc(ring, n * 0.054, 0)
+    disc(ring, n * 0.022, 255)
+    mouth, side = n * 0.029, (-ay, ax)
+    start, end = (jaw[0] - ax * n * 0.012, jaw[1] - ay * n * 0.012), (jaw[0] + ax * n * 0.1, jaw[1] + ay * n * 0.1)
+    b.polygon([(p[0] + s * side[0] * mouth, p[1] + s * side[1] * mouth)
+               for p, s in ((start, 1), (end, 1), (end, -1), (start, -1))], fill=255)
+
+    glyph = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    glyph.paste(Image.new("RGBA", (n, n), WHITE), (0, 0), book)
+    g = ImageDraw.Draw(glyph)
+    dots, lit, dot = 9, 6, n * 0.028
+    for i in range(dots):
+        x, y = n / 2 + (i - (dots - 1) / 2) * n * 0.0735, n * 0.855
+        g.ellipse((x - dot, y - dot, x + dot, y + dot), fill=WHITE if i < lit else DIM)
     icon.alpha_composite(glyph)
     return icon.resize((SIZE, SIZE), Image.LANCZOS)
 

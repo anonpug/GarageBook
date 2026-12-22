@@ -2,8 +2,8 @@
 # Unsigned description for NBT Manager's tools/package.py (one argument per
 # line); `make package` adds the version, sequence, key, output and payload.
 # The payload is a module built with the NBT toolchain, run by NBT Manager's
-# nbt-runner. It reads one value of the car, the speed iDrive shows, to lock
-# editing while the car moves, and nothing else; it sends the car nothing.
+# nbt-runner. It reads three values of the car: its odometer, and the speed and
+# the gear to lock editing while it is driven. It sends the car nothing.
 # `companion` is its read-only page in the phone app (src/app/phone.cpp).
 --app
 garagebook
@@ -16,7 +16,7 @@ show,controller,runner
 --bridge-optional
 status,live-settings,gamepad,touch,car-data,companion
 --bridge-cds
-driving.speedActual
+driving.speedActual,driving.odometer,driving.gear
 --setting
 debug_log|Debug log|off|off,on
 --property
@@ -26,10 +26,12 @@ Licence|MPL-2.0; LVGL MIT; Montserrat, Noto Sans CJK OFL-1.1
 --text
 A service notebook for your car: log jobs, set your own intervals, and see what is due next.
 --text
+The mileage is read from the car, so what is left counts down by itself.
+--text
 Keeps track of the parts you fitted and the distance on each one.
 --text=
 --text
-It knows only what you enter. It reads no service data from the car and recommends no intervals.
+The jobs and the intervals are yours. It reads no service data from the car and recommends no intervals.
 --text
 Editing works only while the car stands still. Driving shows a summary.
 --text=

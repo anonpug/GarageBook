@@ -109,10 +109,11 @@ void Phone::home(Notebook& n) {
   const Profile& car = b.config.profiles[b.config.active];
   char text[121], odo[32], day[24], left[64];
   if (!car.odo.known)
-    snprintf(text, sizeof(text), "Car %u, mileage not entered", b.config.active + 1u);
+    snprintf(text, sizeof(text), "Car %u, mileage not known", b.config.active + 1u);
   else
-    snprintf(text, sizeof(text), "Car %u, %s, last confirmed %s", b.config.active + 1u,
+    snprintf(text, sizeof(text), "Car %u, %s, %s %s", b.config.active + 1u,
              fmt_reading(car.odo, static_cast<Unit>(set.unit), odo, sizeof(odo)),
+             car.odo_source == kFromCar ? "read from the car" : "entered",
              car.odo_date.known ? fmt_date(car.odo_date, set.date_format, day, sizeof(day))
                                 : "on an unknown date");
   page_.text(text);

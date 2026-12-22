@@ -92,7 +92,8 @@ int main() {
   };
   const int32_t today = days_from_civil(now);
   printf("first dashboard              %7.2f ms\n", Pass::run(n, &clock, today));
-  static const char* const kPages[] = {"Log service", "Schedule", "Parts", "History", "Settings"};
+  static const char* const kPages[] = {"What was done?", "Schedule", "Parts", "History",
+                                       "Settings"};
   for (unsigned i = 0; i < kTabs; ++i) {
     if (!i) n.key(kOptionKey), Pass::run(n, &clock, today);  // tabs are on a section's page
     n.tap(kTabSlot + i);

@@ -11,23 +11,61 @@
 namespace garage {
 
 static const unsigned kViewRows = 10;
-static const unsigned kHomeButtons = 6;
-static const unsigned kTabs = 5;       // the sections, left of the rows
+static const unsigned kTabs = 5;       // the sections, along the top
 static const uint32_t kTabSlot = 100;  // tap() slots of the tabs
-static const int kGaugeTicks = 42;
+
+/* The dashboard's places for the knob, and tap()'s slots there: the buttons
+ * first, then the odometer, then the jobs. */
+static const unsigned kHomeButtons = 5;
+static const uint32_t kOdometerSlot = kHomeButtons;
+static const uint32_t kFirstJobSlot = kHomeButtons + 1;
+static const unsigned kHomeJobs = 4;
 
 enum Layout { kHomeLayout, kRowsLayout, kPickerLayout };
 enum Tone { kPlain, kMuted, kAccent, kGood, kWarn, kBad };
+/* The small drawings: one for each group of jobs (kEngine...), in its order. */
+enum Icon {
+  kNoIcon,
+  kEngineIcon,
+  kDrivetrainIcon,
+  kBrakesIcon,
+  kTiresIcon,
+  kElectricalIcon,
+  kGeneralIcon,
+  kPartIcon
+};
 
 struct ViewRow {
   char text[64];
   char detail[96];
   char value[56];
   uint8_t tone;  // the value's
+  uint8_t icon;
   bool enabled;  // false: greyed, a press does nothing
-  bool opens;    // a chevron: a press opens or changes something
   bool action;   // something done at once: drawn as a button
   uint8_t tick;  // 0 none, 1 empty box, 2 ticked
+};
+
+struct ViewJob {
+  char name[40];
+  char left[48];
+  uint8_t icon, tone;
+  int16_t used;  // of the interval, in thousandths; -1: not known
+};
+
+/* The panel beside the rows: a record card of what the knob is on. */
+struct ViewCard {
+  bool shown;
+  uint8_t icon, tone;  // the tone of `big` and its bar
+  char title[64];
+  char big[24];
+  int16_t used;  // as ViewJob's
+  struct Line {
+    char label[16], value[40];
+  } lines[5];
+  uint32_t line_count;
+  char text[200];
+  uint8_t text_tone;
 };
 
 struct View {
@@ -35,37 +73,35 @@ struct View {
   uint8_t accent;
   char title[48];
   char status[80];  // the dashboard's top right
-  char note[96];    // the two lines over the rows; a message takes the second
-  char note2[96];
+  uint8_t status_tone;
+  char odo[32];                // over every page
+  char note[200], note2[200];  // on the panel when there is no card
   uint8_t note_tone, note2_tone;
   int8_t section;  // the tab of what is shown; -1: none
-  bool tabs;       // the knob is on the tabs, not on the rows
   char footer[96];
   char keys[64];
-  bool locked;  // the footer starts with a lock
+  bool locked;
 
   uint32_t row_total, row_first, row_count, focus;
   ViewRow rows[kViewRows];
+  ViewCard card;
 
-  struct {
-    char name[48];  // the next job
-    char big[16];   // in the gauge: how much is left or over
-    char unit[16];
-    char state[32];
-    uint8_t tone;
-    int32_t ticks;  // of kGaugeTicks: what is left of the interval
-    char odo[32];
-    char odo_line[40];
-    char counts[4][8];
-    uint8_t count_tones[4];
+  struct Home {
+    ViewJob jobs[kHomeJobs];
+    uint32_t job_count;
+    char empty[2][64];  // instead of jobs
+    char digits[12];    // the odometer's; empty: not known
+    char unit[8];
+    char odo_line[48];
+    uint8_t last_icon;  // the job done last
+    char last[3][56];
     char buttons[kHomeButtons][20];
     bool enabled[kHomeButtons];
-    bool passive;  // no button at all: the car moves
+    bool passive;  // nothing to press: the car moves
   } home;
 
   struct {
     char label[96];
-    char help[96];
     struct Segment {
       char text[8];
       uint8_t state;  // 0 plain, 1 being turned, 2 leading zero

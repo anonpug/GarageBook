@@ -17,7 +17,7 @@
 
 namespace garage {
 
-/* The tilts and OPTION do what they do in MEthanol. */
+/* A tilt goes to the next section, OPTION to the settings and back. */
 enum Key { kTurnLeft, kTurnRight, kPress, kBackKey, kTiltLeft, kTiltRight, kOptionKey };
 
 struct DueRow {
@@ -37,6 +37,9 @@ class Notebook {
 
   /* Before anything else in each pass. `clock_day`: the system clock's date. */
   void tick(uint64_t now, Motion motion, int32_t clock_day);
+  /* What the car says of itself, in each pass before tick(): whether the
+   * gearbox is in Park, and its odometer (Reading::none() without one). */
+  void car(bool park, Reading odometer);
   /* Rows that fit the screen. */
   void set_rows(unsigned visible);
   const View& view();
@@ -56,8 +59,9 @@ class Notebook {
   bool busy() const { return pending_ != kNothing; }
   void work();
   bool closing() const { return closing_; }
-  /* Before the program ends: true when something still has to be written. */
-  bool flush();
+  /* True when settings still have to be written; `ending` also for a mileage
+   * the car moved on to since the last save. */
+  bool flush(bool ending = false);
 
   // For the phone's page.
   const Book& book() const { return book_; }
@@ -69,6 +73,8 @@ class Notebook {
   /* Counts every change of the book or the date. */
   uint32_t data_revision() const { return data_revision_; }
   Loaded loaded() const { return loaded_; }
+  /* The active car's mileage is being read from the car itself. */
+  bool live() const { return live_.known && book_.config.here == book_.config.active; }
 
  private:
   Notebook(const Notebook&);
@@ -94,6 +100,7 @@ class Notebook {
     kSettings,
     kItems,
     kCars,
+    kMileage,
     kBackup,
     kHelp,
     kPicker
@@ -156,6 +163,7 @@ class Notebook {
     kCycleDateFormat,
     kToggleReminders,
     kMileageNow,
+    kToggleFromCar,
     kSwitchCar,
     kAddCar,
     kMakeBackup,
@@ -205,6 +213,7 @@ class Notebook {
     Reading odo;
     Date date;
     bool odo_set, date_set;
+    bool odo_read;  // the mileage is the car's own reading
   };
   struct Picker {
     PickerUse use;
@@ -224,6 +233,7 @@ class Notebook {
   void cut(uint32_t depth);
   void changed(bool new_page);
   void data_changed();
+  void saved_mileage();
   void say(uint8_t tone, const char* format, ...) __attribute__((format(printf, 3, 4)));
   void ask(DialogId id, uint32_t arg, const char* title, const char* yes, const char* format, ...)
       __attribute__((format(printf, 6, 7)));
@@ -232,6 +242,8 @@ class Notebook {
   void run(Command command, uint32_t arg);
   bool gate(Command command, uint32_t arg);
   bool editing() const;
+  uint32_t first_open(uint32_t date_row) const;
+  void fill_mileage();
   /* The tab that `page` is; -1. */
   static int section_of(uint8_t page);
   void open_section(unsigned section);
@@ -275,6 +287,7 @@ class Notebook {
   void page_settings(Rows& r);
   void page_items(Rows& r);
   void page_cars(Rows& r);
+  void page_mileage(Rows& r);
   void page_backup(Rows& r);
   void page_help(Rows& r);
 
@@ -283,6 +296,11 @@ class Notebook {
   void refresh_parts();
   Unit unit() const { return static_cast<Unit>(book_.config.settings.unit); }
   const char* event_name(const Event& e, char* out, size_t size) const;
+  void card_item(uint16_t item, const DueInfo* due);
+  void card_part(const Part& p, const Usage& u);
+  void card_event(const Event& e);
+  void card_draft();
+  void card_line(const char* label, const char* format, ...) __attribute__((format(printf, 3, 4)));
   const char* date_text(const Date& d, char* out, size_t size) const;
 
   Store& store_;
@@ -295,12 +313,16 @@ class Notebook {
   int32_t clock_day_;
   Date today_;
   bool parked_;  // the owner said so, since the car last moved or was lost
+  bool park_;    // the gearbox says so
+  Reading live_;
+  Mm saved_odo_;  // the car's mileage on the disk
 
   Frame stack_[12];
   uint32_t depth_;
-  bool tabs_;  // the knob is on the sections
   Draft draft_;
   Picker picker_;
+  uint16_t home_items_[kHomeJobs];
+  uint32_t home_jobs_;     // on the dashboard now
   uint32_t history_item_;  // 0: every one; bit 31: a part
   uint8_t schedule_filter_, part_filter_, history_kind_, history_action_, history_time_;
 

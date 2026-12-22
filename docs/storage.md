@@ -18,7 +18,7 @@ GarageBook keeps the whole book in one file in the private data folder NBT Manag
 
 If a step fails, the app says that nothing was saved, goes back to the book as it was, and keeps your entries on the review page. If the power goes between steps 2 and 3, the next start uses the previous file.
 
-Records are saved at once. Settings and intervals are saved when you leave the page, after 5 seconds without input, and when the app closes.
+Records are saved at once. Settings and intervals are saved when you leave the page, after 5 seconds without input, and when the app closes. A mileage read from the car is saved with the next of these, and when the app closes. It is not written while you drive, and the car gives it again at the next start.
 
 ## A file that cannot be read
 
@@ -34,9 +34,11 @@ A book written by a newer GarageBook is left alone. This version does not open i
 
 Little-endian numbers without padding, at most one file of about 217 KB with 6,000 records. The code is `src/core/codec.cpp`.
 
-- **Frame, the same in every version:** the magic `GBOOK\r\n\x1a`, a schema number (now 1), a zero, the file's length, a counter raised by each save, and a CRC-32 over everything before it at the end.
-- **Body:** counters and settings, 4 cars, schedules, parts, then the records in the order they were saved.
+- **Frame, the same in every version:** the magic `GBOOK\r\n\x1a`, a schema number (now 2), a zero, the file's length, a counter raised by each save, and a CRC-32 over everything before it at the end.
+- **Body:** counters and settings, which car the unit is in, 4 cars with their mileage and where it came from, schedules, parts, then the records in the order they were saved.
 
 Distances are whole millimetres, so a reading in miles or kilometres is stored exactly and changing the unit changes no record. Dates are days since 1970. An unknown date or mileage has a flag of its own.
+
+Schema 1 had no automatic mileage. It is still read, and its mileages count as entered by you.
 
 Loading checks the frame, every value's range and every link between records. One wrong value makes the whole file count as damaged.

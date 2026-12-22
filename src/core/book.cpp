@@ -55,6 +55,7 @@ void Book::clear() {
   memset(&config, 0, sizeof(config));
   config.next_event = config.next_txn = config.next_part = 1;
   config.profiles[0].used = true;
+  for (unsigned i = 0; i < kMaxProfiles; ++i) config.profiles[i].odo_source = kFromOwner;
   default_settings(&config.settings);
   count_ = 0;
 }
@@ -142,8 +143,9 @@ bool Book::link_ok(const Event& e) const {
 }
 
 bool Book::event_ok(const Event& e) const {
-  if (e.profile >= kMaxProfiles || !config.profiles[e.profile].used || e.source != kFromOwner ||
-      !reading_ok(e.odo) || !date_ok(e.date) || !link_ok(e))
+  if (e.profile >= kMaxProfiles || !config.profiles[e.profile].used ||
+      (e.source != kFromOwner && e.source != kFromCar) || !reading_ok(e.odo) || !date_ok(e.date) ||
+      !link_ok(e))
     return false;
   if (e.kind == kServiceEvent) {
     const CatalogEntry* c = e.item <= 0xffff ? catalog_find(static_cast<uint16_t>(e.item)) : NULL;
@@ -188,12 +190,16 @@ bool Book::append_stored(const Event& e) {
 }
 
 bool Book::consistent() const {
+  if (config.here != kNoCar && (config.here >= kMaxProfiles || !config.profiles[config.here].used))
+    return false;
   if (config.active >= kMaxProfiles || !config.profiles[config.active].used ||
       !settings_ok(config.settings) || config.schedule_count > kMaxSchedules ||
       config.part_count > kMaxParts || !config.next_event || !config.next_txn || !config.next_part)
     return false;
   for (unsigned i = 0; i < kMaxProfiles; ++i)
-    if (!reading_ok(config.profiles[i].odo) || !date_ok(config.profiles[i].odo_date)) return false;
+    if (!reading_ok(config.profiles[i].odo) || !date_ok(config.profiles[i].odo_date) ||
+        (config.profiles[i].odo_source != kFromOwner && config.profiles[i].odo_source != kFromCar))
+      return false;
   for (uint32_t i = 0; i < config.schedule_count; ++i) {
     const Schedule& s = config.schedules[i];
     if (!schedule_ok(s) || !config.profiles[s.profile].used || schedule(s.profile, s.item) != &s)
@@ -249,7 +255,7 @@ Applied Book::apply(const Txn& txn) {
     e.kind = item.kind;
     e.action = item.action;
     e.profile = txn.profile;
-    e.source = kFromOwner;
+    e.source = item.source ? item.source : static_cast<uint8_t>(kFromOwner);
     e.odo = item.odo.known ? item.odo : Reading::none();
     e.date = item.date.known ? item.date : Date::none();
     if (!event_ok(e)) {
@@ -463,6 +469,22 @@ bool Book::confirm_odometer(Mm mm, Date date) {
   Profile& p = config.profiles[config.active];
   p.odo = r;
   p.odo_date = date;
+  p.odo_source = kFromOwner;
+  return true;
+}
+
+bool Book::car_odometer(Mm mm, Date today) {
+  Reading r = Reading::at(mm);
+  if (config.here == kNoCar || !reading_ok(r)) return false;
+  Profile& p = config.profiles[config.here];
+  // The same kilometre typed in miles is a little further on: that stays.
+  if (p.odo.known && p.odo.mm > mm && p.odo.mm - mm <= kSameMm) r = p.odo;
+  if (p.odo.known && p.odo.mm == r.mm && p.odo_source == kFromCar &&
+      p.odo_date.known == today.known && p.odo_date.day == today.day)
+    return false;
+  p.odo = r;
+  p.odo_date = today;
+  p.odo_source = kFromCar;
   return true;
 }
 

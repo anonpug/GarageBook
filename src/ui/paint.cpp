@@ -2,7 +2,7 @@
 #include "ui/paint.hpp"
 
 #include <algorithm>
-#include <stdio.h>
+#include <string.h>
 
 #include "nbt/ui/draw.hpp"
 #include "nbt/ui/fonts.hpp"
@@ -26,20 +26,26 @@ struct Box {
 
 // Where a finger can land, on the 1280 x 480 layout.
 Box home_button(unsigned i) {
-  const Box b = {36 + 203 * static_cast<int>(i), 374, 192, 47};
+  const Box b = {36 + 244 * static_cast<int>(i), 374, 232, 47};
+  return b;
+}
+const Box kJobs = {36, 60, 770, 300}, kOdometer = {822, 60, 422, 142}, kLast = {822, 214, 422, 146};
+Box home_job(unsigned i) {
+  const Box b = {44, 108 + 61 * static_cast<int>(i), 754, 59};
   return b;
 }
 Box tab(unsigned i) {
-  const Box b = {48, 79 + 64 * static_cast<int>(i), 276, 50};
+  const Box b = {36 + 188 * static_cast<int>(i), 10, 184, 42};
   return b;
 }
-const int kFirstRow = 195, kRowStep = 40;
+const Box kList = {36, 60, 776, 364}, kCard = {824, 60, 420, 364}, kWide = {36, 60, 1208, 364};
+const int kFirstRow = 134, kRowStep = 42;
 Box row(unsigned i) {
-  const Box b = {368, kFirstRow - 18 + kRowStep * static_cast<int>(i), 852, 36};
+  const Box b = {44, kFirstRow - 20 + kRowStep * static_cast<int>(i), 752, 40};
   return b;
 }
 Box picker_button(unsigned i) {
-  const Box b = {378 + 212 * static_cast<int>(i), 352, 200, 47};
+  const Box b = {66 + 264 * static_cast<int>(i), 352, 250, 47};
   return b;
 }
 const Box kDialog = {290, 96, 700, 288};
@@ -78,50 +84,123 @@ Fonts fonts_for(const Fit& fit, const Fonts& given) {
   return out;
 }
 
-/* The three stripes and the gauge: one object each, painted in one call. */
-const Box kLogo = {36, 14, 56, 24}, kGauge = {120, 96, 216, 184};
-void paint_art(lv_event_t* e) {
+/* The three stripes, painted in one call. */
+const Box kLogo = {36, 14, 56, 24};
+void paint_logo(lv_event_t* e) {
   lv_obj_t* obj = lv_event_get_current_target_obj(e);
-  lv_layer_t* layer = lv_event_get_layer(e);
-  const uint8_t* ticks =
-      static_cast<const uint8_t*>(lv_event_get_user_data(e));  // NULL: the stripes
   lv_display_t* display = lv_obj_get_display(obj);
   const Fit fit(lv_display_get_horizontal_resolution(display),
                 lv_display_get_vertical_resolution(display));
   lv_area_t area;
   lv_obj_get_coords(obj, &area);
-  const Box& b = ticks ? kGauge : kLogo;
-  const int ox = area.x1 - fit.px(b.x), oy = area.y1 - fit.px(b.y);
   lv_draw_fill_dsc_t fill;
   lv_draw_fill_dsc_init(&fill);
   fill.base.obj = obj;
-  struct Dot {
-    static void put(lv_layer_t* to, lv_draw_fill_dsc_t* with, const Fit& f, int x0, int y0,
-                    double x, double y, int w, int h) {
-      const lv_area_t a = {x0 + f.px(x), y0 + f.px(y), x0 + f.px(x + w) - 1, y0 + f.px(y + h) - 1};
-      if (a.x2 >= a.x1 && a.y2 >= a.y1) lv_draw_fill(to, with, &a);
+  static const uint32_t kStripes[] = {0x63b8ed, 0x18539a, 0xed3638};
+  for (int i = 0; i < 3; ++i) {
+    fill.color = lv_color_hex(kStripes[i]);
+    for (int r = 0; r < 24; r += 2) {
+      const double x = 13 + 15 * i - r / 2;
+      const lv_area_t a = {area.x1 + fit.px(x), area.y1 + fit.px(r), area.x1 + fit.px(x + 11) - 1,
+                           area.y1 + fit.px(r + 2) - 1};
+      if (a.x2 >= a.x1 && a.y2 >= a.y1) lv_draw_fill(lv_event_get_layer(e), &fill, &a);
     }
-  };
-  if (!ticks) {
-    static const uint32_t kStripes[] = {0x63b8ed, 0x18539a, 0xed3638};
-    for (int i = 0; i < 3; ++i) {
-      fill.color = lv_color_hex(kStripes[i]);
-      for (int r = 0; r < 24; r += 2)
-        Dot::put(layer, &fill, fit, ox, oy, 49 + 15 * i - r / 2, 14 + r, 11, 2);
-    }
-    return;
   }
-  // From 135 degrees on, turned by 270/41 degrees for each mark.
-  const double dc = 0.993402089759675, ds = 0.11468342539840043;
-  double c = -0.7071067811865476, s = 0.7071067811865476;
-  fill.radius = fit.px(1);
-  for (int i = 0; i < kGaugeTicks; ++i) {
-    fill.color = lv_color_hex(i < *ticks ? kCyan : kStroke);
-    for (int r = 89; r <= 101; r += 6)
-      Dot::put(layer, &fill, fit, ox, oy, 225.0 + r * c, 200.0 + r * s, 5, 5);
-    const double next = c * dc - s * ds;
-    s = s * dc + c * ds;
-    c = next;
+}
+
+/* The small drawings, on a field of 28 x 28 units. */
+class Pen {
+ public:
+  Pen(lv_layer_t* layer, lv_obj_t* obj, const lv_area_t& area, lv_color_t color)
+      : layer_(layer),
+        obj_(obj),
+        x_(area.x1),
+        y_(area.y1),
+        unit_((area.x2 - area.x1 + 1) / 28.0),
+        color_(color) {}
+  void line(double x1, double y1, double x2, double y2, double width = 2.2) {
+    lv_draw_line_dsc_t d;
+    lv_draw_line_dsc_init(&d);
+    d.base.obj = obj_;
+    d.color = color_;
+    d.width = size(width);
+    d.round_start = d.round_end = 1;
+    d.p1.x = x_ + static_cast<lv_value_precise_t>(x1 * unit_);
+    d.p1.y = y_ + static_cast<lv_value_precise_t>(y1 * unit_);
+    d.p2.x = x_ + static_cast<lv_value_precise_t>(x2 * unit_);
+    d.p2.y = y_ + static_cast<lv_value_precise_t>(y2 * unit_);
+    lv_draw_line(layer_, &d);
+  }
+  void arc(double x, double y, double radius, double width = 2.2, int from = 0, int to = 360) {
+    lv_draw_arc_dsc_t d;
+    lv_draw_arc_dsc_init(&d);
+    d.base.obj = obj_;
+    d.color = color_;
+    d.width = size(width);
+    d.center.x = x_ + static_cast<int>(x * unit_ + 0.5);
+    d.center.y = y_ + static_cast<int>(y * unit_ + 0.5);
+    d.radius = static_cast<uint16_t>(size(radius));
+    d.start_angle = from;
+    d.end_angle = to;
+    lv_draw_arc(layer_, &d);
+  }
+  void frame(double x1, double y1, double x2, double y2) {
+    line(x1, y1, x2, y1), line(x2, y1, x2, y2), line(x2, y2, x1, y2), line(x1, y2, x1, y1);
+  }
+
+ private:
+  int size(double v) const { return std::max(static_cast<int>(v * unit_ + 0.5), 1); }
+  lv_layer_t* layer_;
+  lv_obj_t* obj_;
+  int x_, y_;
+  double unit_;
+  lv_color_t color_;
+};
+
+void paint_icon(lv_event_t* e) {
+  lv_obj_t* obj = lv_event_get_current_target_obj(e);
+  lv_area_t area;
+  lv_obj_get_coords(obj, &area);
+  Pen pen(lv_event_get_layer(e), obj, area, lv_obj_get_style_text_color(obj, LV_PART_MAIN));
+  switch (*static_cast<const uint8_t*>(lv_event_get_user_data(e))) {
+    case kEngineIcon:  // a drop of oil
+      pen.arc(14, 17.5, 8.5, 2.2, 330, 210);
+      pen.line(14, 3, 7.3, 13.4), pen.line(14, 3, 20.7, 13.4);
+      pen.arc(14, 17.5, 5, 1.6, 30, 90);
+      break;
+    case kDrivetrainIcon: {  // a gear wheel
+      static const double kTeeth[8][2] = {{1, 0},  {.707, .707},   {0, 1},  {-.707, .707},
+                                          {-1, 0}, {-.707, -.707}, {0, -1}, {.707, -.707}};
+      for (int i = 0; i < 8; ++i)
+        pen.line(14 + 8.5 * kTeeth[i][0], 14 + 8.5 * kTeeth[i][1], 14 + 11 * kTeeth[i][0],
+                 14 + 11 * kTeeth[i][1], 3.4);
+      pen.arc(14, 14, 9);
+      pen.arc(14, 14, 3.8);
+      break;
+    }
+    case kBrakesIcon:  // a disc and its caliper
+      pen.arc(14, 14, 10);
+      pen.arc(14, 14, 4);
+      pen.arc(14, 14, 13, 5, 305, 55);
+      break;
+    case kTiresIcon:
+      pen.arc(14, 14, 12.5, 5);
+      pen.arc(14, 14, 3);
+      break;
+    case kElectricalIcon:  // a battery
+      pen.frame(3, 8, 25, 23);
+      pen.line(8, 5, 10, 5, 3), pen.line(18, 5, 20, 5, 3);
+      pen.line(7, 15.5, 11, 15.5), pen.line(17, 15.5, 21, 15.5), pen.line(19, 13.5, 19, 17.5);
+      break;
+    case kPartIcon:  // a nut
+      pen.line(8, 3.6, 20, 3.6), pen.line(20, 3.6, 26, 14), pen.line(26, 14, 20, 24.4);
+      pen.line(20, 24.4, 8, 24.4), pen.line(8, 24.4, 2, 14), pen.line(2, 14, 8, 3.6);
+      pen.arc(14, 14, 5.5);
+      break;
+    default:  // a page of the book
+      pen.frame(5, 3, 23, 25);
+      pen.line(10, 10, 18, 10), pen.line(10, 15, 18, 15), pen.line(10, 20, 15, 20);
+      break;
   }
 }
 
@@ -168,40 +247,42 @@ class Canvas {
     text_px(fit.px(x), y, fit.px(w), s, color, font, align);
   }
   int width(const char* s, const lv_font_t* font) const { return draw::text_width(s, font); }
+  int lines(const char* s, int w) const {
+    lv_point_t size;
+    lv_text_get_size(&size, s, fonts.line, 0, 0, fit.px(w), LV_TEXT_FLAG_NONE);
+    return static_cast<int>(size.y / lv_font_get_line_height(fonts.line));
+  }
   void paragraph(int x, int y, int w, const char* s, uint32_t color, int lines) {
     if (cut_) {
-      lv_point_t size;
-      lv_text_get_size(&size, s, fonts.line, 0, 0, fit.px(w), LV_TEXT_FLAG_NONE);
-      const int32_t room = lines * lv_font_get_line_height(fonts.line);
-      if (size.y > room) cut_(s, size.y, room);
+      const int needs = this->lines(s, w);
+      if (needs > lines) cut_(s, needs, lines);
     }
     ok = draw::paragraph(screen_, s, fonts.line, color, fit.ox + fit.px(x), fit.oy + fit.py(y),
                          fit.px(w), lines) &&
          ok;
   }
-  void art(const Box& b, int ticks) {
-    static const uint8_t kCounts[] = {0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14,
-                                      15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
-                                      30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42};
-    const int w = fit.px(b.x + b.w) - fit.px(b.x), h = fit.px(b.y + b.h) - fit.px(b.y);
-    if (w < 1 || h < 1) return;
-    const int y = fit.compact ? fit.py(b.y + b.h * 0.5) - fit.px(b.h * 0.5) : fit.px(b.y);
-    lv_obj_t* obj = draw::box(screen_, fit.ox + fit.px(b.x), fit.oy + y, w, h, 0, LV_OPA_TRANSP, 0);
-    if (!obj) {
-      ok = false;
-      return;
-    }
-    lv_obj_set_clickable(obj, false);
-    lv_obj_set_scrollable(obj, false);
+  void logo() { art(kLogo, paint_logo, NULL, 0); }
+  /* Centred on `y`; the left edge at `x`, `size` across. */
+  void icon(int x, int y, int size, uint8_t which, uint32_t color) {
+    static const uint8_t kWhich[] = {kNoIcon,    kEngineIcon,     kDrivetrainIcon, kBrakesIcon,
+                                     kTiresIcon, kElectricalIcon, kGeneralIcon,    kPartIcon};
+    if (!which || which >= sizeof(kWhich)) return;
+    const Box b = {x, y - size / 2, size, size};
     // LVGL keeps the pointer: a constant, never something of the view's.
-    ok = lv_obj_add_event_cb(
-             obj, paint_art, LV_EVENT_DRAW_MAIN,
-             ticks < 0 ? NULL : const_cast<uint8_t*>(&kCounts[std::min(ticks, kGaugeTicks)])) !=
-             NULL &&
-         ok;
+    art(b, paint_icon, &kWhich[which], color);
   }
-  void button(const Box& b, const char* label, bool focus, bool enabled) {
-    outlined(b, kField, kStroke, 2);
+  /* How much of an interval is used. */
+  void bar(int x, int y, int w, int h, int used, uint32_t color) {
+    box(x, y, w, h, kStroke, h / 2);
+    if (used > 0) box(x, y, std::max(w * used / 1000, h), h, color, h / 2);
+  }
+  /* The larger font where the text fits it. */
+  const lv_font_t* fitting(const char* s, int w, const lv_font_t* large, const lv_font_t* small) {
+    return width(s, large) <= fit.px(w) ? large : small;
+  }
+  void button(const Box& b, const char* label, bool focus, bool enabled,
+              uint32_t stroke = kStroke) {
+    outlined(b, kField, stroke, 2);
     if (focus) {
       box(b.x + 4, b.y + 4, b.w - 8, b.h - 8, enabled ? kCyan : kGrey, 4);
       box(b.x + 7, b.y + 7, b.w - 14, b.h - 14, kField, 3);
@@ -210,6 +291,22 @@ class Canvas {
   }
 
  private:
+  /* Something painted in one call, as high as it is wide on every screen. */
+  void art(const Box& b, lv_event_cb_t paint, const uint8_t* what, uint32_t color) {
+    const int w = fit.px(b.x + b.w) - fit.px(b.x), h = fit.px(b.y + b.h) - fit.px(b.y);
+    if (w < 1 || h < 1) return;
+    const int y = fit.py(b.y + b.h * 0.5) - h / 2;
+    lv_obj_t* obj = draw::box(screen_, fit.ox + fit.px(b.x), fit.oy + y, w, h, 0, LV_OPA_TRANSP, 0);
+    if (!obj) {
+      ok = false;
+      return;
+    }
+    lv_obj_set_clickable(obj, false);
+    lv_obj_set_scrollable(obj, false);
+    lv_obj_set_style_text_color(obj, lv_color_hex(color), 0);
+    ok = lv_obj_add_event_cb(obj, paint, LV_EVENT_DRAW_MAIN, const_cast<uint8_t*>(what)) != NULL &&
+         ok;
+  }
   Canvas(const Canvas&);
   Canvas& operator=(const Canvas&);
   lv_obj_t* screen_;
@@ -233,150 +330,229 @@ uint32_t tone_color(uint8_t tone, uint32_t accent, uint32_t plain) {
   }
 }
 
+/* The mileage as the cluster shows it: a drum for each digit. */
+void draw_odometer(Canvas& c, const View& v, uint32_t accent) {
+  const Fonts& f = c.fonts;
+  const bool focus = !v.home.passive && v.focus == kOdometerSlot;
+  c.outlined(kOdometer, kPanel, focus ? kCyan : kStroke, focus ? 3 : 2);
+  c.text(842, 82, 382, "ODOMETER", kGrey, f.line, kLeft);
+  const int count = static_cast<int>(strlen(v.home.digits)), step = 44, y = 101;
+  if (count) {
+    for (int i = 0; i < count; ++i) {
+      const Box drum = {842 + step * i, y, step - 4, 54};
+      c.outlined(drum, kInset, kStroke, 2);
+      const char digit[2] = {v.home.digits[i], 0};
+      c.text(drum.x, y + 27, drum.w, digit, i + 1 == count ? accent : kWhite, f.title, kCenter);
+    }
+    c.text(842 + step * count + 10, y + 28, 74, v.home.unit, kGrey, f.item, kLeft);
+  } else {
+    c.text(842, y + 27, 382, "Not known", kGrey, f.item, kLeft);
+  }
+  c.text(842, 178, 382, v.home.odo_line, kGrey, f.line, kLeft);
+}
+
 void draw_home(Canvas& c, const View& v, uint32_t accent) {
   const Fonts& f = c.fonts;
-  const Box panels[] = {{36, 56, 384, 304}, {435, 56, 395, 304}, {845, 56, 399, 304}};
-  for (int i = 0; i < 3; ++i) c.outlined(panels[i], kPanel, kStroke, 2);
-  const Box inset = {475, 115, 315, 154};
-  c.outlined(inset, kInset, kStroke, 2);
-  c.art(kLogo, -1);
+  c.logo();
   c.text(100, 27, 260, v.title, kWhite, f.item, kLeft);
-  c.text(370, 27, 874, v.status, kGrey, f.line, kRight);
+  c.text(370, 27, 874, v.status, tone_color(v.status_tone, accent, kWhite), f.line, kRight);
   c.box(36, 51, 128, 2, accent, 0);
   c.box(164, 51, 1080, 2, kStroke, 0);
 
-  c.text(36, 82, 384, "NEXT SERVICE", kGrey, f.line, kCenter);
-  c.art(kGauge, v.home.ticks);
-  const bool number = v.home.unit[0] != 0;
-  // The gauge's inside is 160 wide: a long number takes the smaller font.
-  const lv_font_t* big = c.width(v.home.big, f.title) <= c.fit.px(160) ? f.title : f.item;
-  c.text(140, number ? 190 : 202, 176, v.home.big, kWhite, big, kCenter);
-  if (number) c.text(140, 233, 176, v.home.unit, kGrey, f.line, kCenter);
-  c.text(46, 293, 364, v.home.state, tone_color(v.home.tone, accent, kWhite), f.line, kCenter);
-  c.text(46, 327, 364, v.home.name, kWhite, f.item, kCenter);
-
-  c.text(435, 82, 395, "MILEAGE", kGrey, f.line, kCenter);
-  c.text(480, 192, 305, v.home.odo, kWhite,
-         c.width(v.home.odo, f.title) <= c.fit.px(305) ? f.title : f.item, kCenter);
-  c.text(435, 308, 395, "LAST CONFIRMED", kGrey, f.line, kCenter);
-  c.text(435, 337, 395, v.home.odo_line, kWhite, f.line, kCenter);
-
-  c.text(845, 82, 399, "YOUR GARAGE", kGrey, f.line, kCenter);
-  static const char* const kNames[] = {"DUE OR OVERDUE", "DUE SOON", "NOT KNOWN", "PARTS FITTED"};
-  static const int kLines[] = {130, 176, 240, 286};
-  for (int i = 0; i < 4; ++i) {
-    c.text(870, kLines[i], 280, kNames[i], kGrey, f.line, kLeft);
-    c.text(1150, kLines[i], 67, v.home.counts[i], tone_color(v.home.count_tones[i], accent, kWhite),
-           f.item, kRight);
+  c.outlined(kJobs, kPanel, kStroke, 2);
+  c.text(60, 84, 722, "COMING UP", kGrey, f.line, kLeft);
+  if (!v.home.job_count) {
+    c.text(60, 180, 722, v.home.empty[0], kWhite, f.item, kCenter);
+    c.text(60, 220, 722, v.home.empty[1], kGrey, f.line, kCenter);
   }
-  c.box(870, 207, 348, 2, kStroke, 0);
-  c.text(870, 333, 348, v.home.passive ? "Summary while driving" : "Your own entries only", kGrey,
-         f.line, kLeft);
+  for (unsigned i = 0; i < v.home.job_count; ++i) {
+    const ViewJob& j = v.home.jobs[i];
+    const Box b = home_job(i);
+    const uint32_t color = tone_color(j.tone, accent, kWhite);
+    if (!v.home.passive && v.focus == kFirstJobSlot + i) c.outlined(b, kField, kCyan, 3);
+    c.icon(62, b.y + 29, 32, j.icon, j.used < 0 ? kGrey : color);
+    // The state takes the room the name leaves.
+    const int from = c.fit.px(112), edge = c.fit.px(780), gap = c.fit.px(16);
+    const int room = std::min(c.width(j.name, f.item), edge - from);
+    c.text_px(from, b.y + 22, room, j.name, kWhite, f.item, kLeft);
+    c.text_px(from + room + gap, b.y + 22, edge - from - room - gap, j.left, color, f.line, kRight);
+    c.bar(112, b.y + 43, 668, 6, j.used, color);
+  }
+
+  draw_odometer(c, v, accent);
+
+  c.outlined(kLast, kPanel, kStroke, 2);
+  c.text(842, 238, 382, "LAST JOB", kGrey, f.line, kLeft);
+  c.icon(842, 283, 32, v.home.last_icon, accent);
+  const int x = v.home.last_icon ? 890 : 842;
+  c.text(x, 283, 1224 - x, v.home.last[0], kWhite,
+         c.fitting(v.home.last[0], 1224 - x, f.item, f.line), kLeft);
+  const int from = c.fit.px(842), day = c.width(v.home.last[1], f.line);
+  c.text_px(from, 331, day, v.home.last[1], kGrey, f.line, kLeft);
+  c.text_px(from + day, 331, c.fit.px(1224) - from - day, v.home.last[2], kGrey, f.line, kRight);
 
   for (unsigned i = 0; i < kHomeButtons; ++i)
-    c.button(home_button(i), v.home.buttons[i], !v.home.passive && i == v.focus, v.home.enabled[i]);
+    c.button(home_button(i), v.home.buttons[i], !v.home.passive && i == v.focus, v.home.enabled[i],
+             i || v.home.passive ? kStroke : accent);
 }
 
 void draw_frame(Canvas& c, const View& v, uint32_t accent) {
-  static const char* const kNames[kTabs] = {"Log service", "Schedule", "Parts", "History",
-                                            "Settings"};
+  static const char* const kNames[kTabs] = {"Log", "Schedule", "Parts", "History", "Settings"};
   const Fonts& f = c.fonts;
-  c.text(36, 30, 700, "GarageBook   |   SERVICE BOOK", kWhite, f.item, kLeft);
-  c.box(36, 53, 1208, 2, kStroke, 3);
-  c.box(36, 53, 128, 2, accent, 3);
-  const Box left = {36, 64, 300, 366}, right = {350, 64, 894, 366};
-  c.outlined(left, kPanel, kStroke, 2);
-  c.outlined(right, kPanel, kStroke, 2);
-  for (unsigned i = 0; i < kTabs; ++i) {
-    const bool here = v.section == static_cast<int>(i);
-    if (here) c.outlined(tab(i), kField, v.tabs ? kCyan : accent, 3);
-    c.text(66, tab(i).y + 25, 250, kNames[i],
-           here            ? accent
-           : v.section < 0 ? kGrey
-                           : kWhite,
-           f.item, kLeft);
+  c.box(36, 53, 1208, 2, kStroke, 0);
+  if (v.section < 0) {
+    c.logo();
+    c.text(100, 27, 500, "GarageBook", kWhite, f.item, kLeft);
+    c.box(36, 53, 128, 2, accent, 0);
   }
-  c.text(378, 91, 840, v.title, kWhite, f.item, kLeft);
+  for (unsigned i = 0; i < kTabs && v.section >= 0; ++i) {
+    const bool here = v.section == static_cast<int>(i);
+    const Box b = tab(i);
+    c.text(b.x, 30, b.w, kNames[i], here ? kWhite : kGrey, f.item, kCenter);
+    if (here) c.box(b.x, 51, b.w, 4, accent, 0);
+  }
+  c.text(984, 30, 260, v.odo, kGrey, f.line, kRight);
+}
+
+/* The record card of what the knob is on; without one, the page's own words. */
+void draw_card(Canvas& c, const View& v, uint32_t accent) {
+  const Fonts& f = c.fonts;
+  const int x = kCard.x + 20, w = kCard.w - 40, bottom = kCard.y + kCard.h - 10;
+  c.outlined(kCard, kPanel, kStroke, 2);
+  c.box(kCard.x + 2, kCard.y + 2, kCard.w - 4, 4, accent, 0);
+  int y = kCard.y + 20;
+  // How many lines of text fit from `y` down.
+  struct Room {
+    static int lines(const Canvas& c, int from, int to) {
+      return (c.fit.py(to) - c.fit.py(from)) / lv_font_get_line_height(c.fonts.line);
+    }
+  };
+  if (!v.card.shown) {
+    const char* const notes[2] = {v.note, v.note2};
+    const uint8_t tones[2] = {v.note_tone, v.note2_tone};
+    for (int i = 0; i < 2; ++i) {
+      if (!notes[i][0]) continue;
+      const int lines = c.lines(notes[i], w);
+      c.paragraph(x, y, w, notes[i], tone_color(tones[i], accent, i ? kGrey : kWhite),
+                  std::max(std::min(lines, Room::lines(c, y, bottom)), 1));
+      y += static_cast<int>(lines * lv_font_get_line_height(f.line) / c.fit.y) + 16;
+    }
+    return;
+  }
+  const ViewCard& card = v.card;
+  y = kCard.y + 34;
+  c.icon(x, y, 32, card.icon, accent);
+  const int tx = card.icon ? x + 44 : x;
+  if (c.width(card.title, f.line) > c.fit.px(x + w - tx))
+    c.paragraph(tx, kCard.y + 10, x + w - tx, card.title, kWhite, 2);
+  else
+    c.text(tx, y, x + w - tx, card.title, kWhite, c.fitting(card.title, x + w - tx, f.item, f.line),
+           kLeft);
+  y += 28;
+  if (card.big[0]) {
+    y += 20;
+    c.text(x, y, w, card.big, tone_color(card.tone, accent, kWhite),
+           c.fitting(card.big, w, f.title, f.item), kLeft);
+    y += 26;
+  }
+  if (card.used >= 0) {
+    c.bar(x, y, w, 8, card.used, tone_color(card.tone, accent, kWhite));
+    y += 12;
+  }
+  y += 16;
+  for (uint32_t i = 0; i < card.line_count; ++i, y += 31) {
+    const int label = c.fit.px(x), room = c.width(card.lines[i].label, f.line);
+    const int from = label + room + c.fit.px(12);
+    c.text_px(label, y, room, card.lines[i].label, kGrey, f.line, kLeft);
+    c.text_px(from, y, c.fit.px(x + w) - from, card.lines[i].value, kWhite, f.line, kRight);
+  }
+  if (card.text[0])
+    c.paragraph(x, y - 8, w, card.text, tone_color(card.text_tone, accent, kGrey),
+                std::max(std::min(c.lines(card.text, w), Room::lines(c, y - 8, bottom)), 1));
 }
 
 void draw_rows(Canvas& c, const View& v, uint32_t accent) {
   const Fonts& f = c.fonts;
-  c.text(378, 127, 840, v.note, tone_color(v.note_tone, accent, kGrey), f.line, kLeft);
-  if (v.toast[0])
-    c.text(378, 157, 840, v.toast, tone_color(v.toast_tone, accent, accent), f.line, kLeft);
-  else
-    c.text(378, 157, 840, v.note2, tone_color(v.note2_tone, accent, kGrey), f.line, kLeft);
+  c.outlined(kList, kPanel, kStroke, 2);
+  c.text(60, 87, 728, v.title, kWhite, f.item, kLeft);
   const unsigned shown = std::min(v.row_count, static_cast<uint32_t>(kPanelRows));
   if (v.row_total > v.row_count && v.row_count) {
-    const int top = kFirstRow - 15, height = 415 - top;
+    const int top = kFirstRow - 18, height = 414 - top;
     const int thumb = std::max(static_cast<int>(v.row_count * height / v.row_total), 8);
     const int at = top + static_cast<int>(static_cast<uint64_t>(v.row_first) * (height - thumb) /
                                           (v.row_total - v.row_count));
-    c.box(1228, top, 3, height, kStroke, 3);
-    c.box(1228, at, 3, thumb, kGrey, 3);
+    c.box(801, top, 3, height, kStroke, 3);
+    c.box(801, at, 3, thumb, kGrey, 3);
   }
+  bool icons = false;
+  for (unsigned i = 0; i < shown; ++i) icons = icons || v.rows[i].icon;
   for (unsigned i = 0; i < shown; ++i) {
     const ViewRow& r = v.rows[i];
     const int y = kFirstRow + kRowStep * static_cast<int>(i);
-    if (!v.tabs && v.row_first + i == v.focus)
-      c.outlined(row(i), kField, r.enabled ? kCyan : kGrey, 3);
-    int x = 384;
+    if (v.row_first + i == v.focus) c.outlined(row(i), kField, r.enabled ? kCyan : kGrey, 3);
+    int x = 60;
     if (r.tick) {
-      c.box(384, y - 9, 18, 18, r.tick == 2 ? accent : kGrey, 3);
-      if (r.tick == 1) c.box(386, y - 7, 14, 14, kPanel, 2);
-      x = 416;
+      c.box(x, y - 9, 18, 18, r.tick == 2 ? accent : kGrey, 3);
+      if (r.tick == 1) c.box(x + 2, y - 7, 14, 14, kPanel, 2);
+      x += 32;
     }
-    // The value takes the room its label leaves, as in MEthanol.
-    const int edge = c.fit.px(1204), from = c.fit.px(x), gap = c.fit.px(16);
-    int room = c.fit.px(344);
-    if (r.value[0]) {
-      const int needs = c.width(r.value, f.line),
-                spare = edge - from - gap - c.width(r.text, f.line);
-      if (needs > room) room = std::max(room, std::min(needs, spare));
-    } else {
-      room = -gap;
-    }
+    c.icon(x, y, 26, r.icon,
+           r.tone && r.tone != kMuted ? tone_color(r.tone, accent, kGrey) : kGrey);
+    if (icons) x += 40;
+    // Beside a long name only the last part of the value: "Installed, 05/02/2026".
+    const int edge = c.fit.px(784), from = c.fit.px(x), gap = c.fit.px(16);
+    const int spare = edge - from - gap - c.width(r.text, f.line);
+    const char* value = r.value;
+    if (const char* last = strrchr(value, ' '))
+      if (last > value && last[-1] == ',' && c.width(value, f.line) > spare) value = last + 1;
+    const int needs = c.width(value, f.line);
+    const int room = value[0] ? std::min(needs, std::max(spare, c.fit.px(300))) : -gap;
     c.text_px(from, y, edge - from - gap - room, r.text,
               !r.enabled ? kGrey
               : r.action ? accent
                          : kWhite,
               f.line, kLeft);
-    if (r.value[0])
-      c.text_px(edge - room, y, room, r.value, tone_color(r.tone, accent, kGrey), f.line, kRight);
+    if (value[0])
+      c.text_px(edge - room, y, room, value, tone_color(r.tone, accent, kGrey), f.line, kRight);
   }
+  draw_card(c, v, accent);
 }
 
 void draw_picker(Canvas& c, const View& v, uint32_t accent) {
   const Fonts& f = c.fonts;
-  c.text(378, 127, 840, v.picker.label, kGrey, f.line, kLeft);
-  const Box field = {378, 168, 840, 150};
+  c.outlined(kWide, kPanel, kStroke, 2);
+  c.text(66, 91, 1148, v.title, kWhite, f.item, kLeft);
+  c.text(66, 127, 1148, v.picker.label, kGrey, f.line, kLeft);
+  const Box field = {66, 160, 1148, 160};
   c.outlined(field, kInset, kStroke, 2);
-  const int pad = c.fit.px(5), gap = c.fit.px(18);
+  const int pad = c.fit.px(7), gap = c.fit.px(18), between = c.fit.px(5);
   int widths[12], total = 0;
   const unsigned count = std::min(v.picker.segment_count, 12u);
   const bool words = !v.picker.unit[0];  // a date: its parts stand apart
   for (unsigned i = 0; i < count; ++i) {
     widths[i] = c.width(v.picker.segments[i].text, f.title) +
                 (v.picker.segments[i].text[0] == ',' ? 0 : 2 * pad);
-    total += widths[i] + (words && i ? gap : 0);
+    total += widths[i] + (i ? (words ? gap : between) : 0);
   }
   const int unit = v.picker.unit[0] ? c.width(v.picker.unit, f.item) + gap : 0;
-  int x = c.fit.px(798) - (total + unit) / 2;
+  int x = c.fit.px(640) - (total + unit) / 2;
+  const double s = c.fit.x;
   for (unsigned i = 0; i < count; ++i) {
-    if (words && i) x += gap;
+    if (i) x += words ? gap : between;
     const bool turned = v.picker.segments[i].state == 1;
-    c.text_px(x, 236, widths[i], v.picker.segments[i].text,
+    if (v.picker.segments[i].text[0] != ',') {
+      const Box drum = {static_cast<int>(x / s + 0.5), 204, static_cast<int>(widths[i] / s + 0.5),
+                        72};
+      c.outlined(drum, kPanel, turned ? accent : kStroke, turned ? 3 : 2);
+    }
+    c.text_px(x, 240, widths[i], v.picker.segments[i].text,
               turned                            ? accent
               : v.picker.segments[i].state == 2 ? kStroke
                                                 : kWhite,
               f.title, kCenter);
-    if (turned) {
-      const double s = c.fit.x;
-      c.box(static_cast<int>(x / s), 276, static_cast<int>(widths[i] / s), 4, accent, 2);
-    }
     x += widths[i];
   }
-  if (unit) c.text_px(x + gap, 240, unit - gap + pad, v.picker.unit, kGrey, f.item, kLeft);
+  if (unit) c.text_px(x + gap, 242, unit - gap + pad, v.picker.unit, kGrey, f.item, kLeft);
   for (unsigned i = 0; i < v.picker.button_count; ++i)
     c.button(picker_button(i), v.picker.buttons[i], v.picker.button == static_cast<int>(i), true);
 }
@@ -436,7 +612,7 @@ int Painter::draw(void* self, const nbt::ui::DrawContext& where) {
       draw_rows(c, v, color);
   }
   c.box(0, 433, 1280, 2, kStroke, 0);
-  if (v.toast[0] && v.layout != kRowsLayout)
+  if (v.toast[0])
     c.text(36, 457, 660, v.toast, tone_color(v.toast_tone, color, color), c.fonts.line, kLeft);
   else
     c.text(36, 457, 540, v.footer, v.locked ? kWhite : kGrey, c.fonts.line, kLeft);
@@ -457,6 +633,9 @@ int Painter::hit(const View& v, int width, int height, int px, int py) {
   if (v.layout == kHomeLayout) {
     for (unsigned i = 0; i < kHomeButtons && !v.home.passive; ++i)
       if (home_button(i).has(x, y)) return static_cast<int>(i);
+    for (unsigned i = 0; i < v.home.job_count && !v.home.passive; ++i)
+      if (home_job(i).has(x, y)) return static_cast<int>(kFirstJobSlot + i);
+    if (!v.home.passive && kOdometer.has(x, y)) return static_cast<int>(kOdometerSlot);
     return -1;
   }
   for (unsigned i = 0; i < kTabs && v.section >= 0; ++i)

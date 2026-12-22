@@ -6,6 +6,8 @@ Newest first.
 
 The first version. Not tested in a car.
 
+- Mileage read from the car's odometer, with entry by hand as a fallback.
+- A dashboard with the coming jobs, how much of each interval is used, the odometer and the last job.
 - Service log with 24 kinds of jobs and 8 custom slots, single or together.
 - Your own intervals by distance, months or both, with an optional reminder before they are due.
 - Parts with the distance on each, through removal, refitting and replacement.
