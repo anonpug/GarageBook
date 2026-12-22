@@ -3,6 +3,8 @@
 window; user launches under Xvfb with a controller socket, a data folder, the
 car's speed and a phone page), the signed package and the notices."""
 
+import hashlib
+import io
 import os
 from pathlib import Path
 import re
@@ -14,6 +16,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -323,6 +326,23 @@ class UserLaunchTest(unittest.TestCase):
         self.until(lambda: any("No records yet" in w for w in self.widgets()), "not sent again", seconds=20)
         self.assertEqual(app.stop(), 0, app.seen[-20:])
 
+    def test_a_page_as_it_was_is_sent_again_after_a_failure(self):
+        """The write that failed may have reached the phone: going back to the
+        page from before it has to write that one again."""
+        app = self.start()
+        app.wait(r"motion: 1")
+        self.until(lambda: any(w.startswith("text\tCar 1") for w in self.widgets()), "no phone page")
+        soft, hard = resource.prlimit(app.proc.pid, resource.RLIMIT_FSIZE)
+        resource.prlimit(app.proc.pid, resource.RLIMIT_FSIZE, (0, hard))
+        self.events.write_text("1\tview\tHistory\n")
+        app.wait(r"the phone page could not be written")
+        self.events.write_text("1\tview\tHistory\n2\tview\tHome\n")
+        time.sleep(0.3)
+        self.page.write_text("0\ntext\thalf a page")  # what the failed write left there
+        resource.prlimit(app.proc.pid, resource.RLIMIT_FSIZE, (soft, hard))
+        self.until(lambda: any(w.startswith("text\tCar 1") for w in self.widgets()), "not sent again", seconds=20)
+        self.assertEqual(app.stop(), 0, app.seen[-20:])
+
     def test_it_rests_and_survives_a_lost_controller(self):
         app = self.start()
         app.wait(r"motion: 1")
@@ -342,6 +362,20 @@ def manifest(package):
     data = package.read_bytes()
     size = struct.unpack(">8sIIQ", data[:24])[1]
     return data[24:24 + size].decode().splitlines()
+
+
+def asset(package, name):
+    """A file from the package's assets: after the signature the executable's
+    zstd frame, then one with the files as a tar archive."""
+    data = package.read_bytes()
+    size = struct.unpack(">8sIIQ", data[:24])[1]
+    says = dict(line.split("=", 1) for line in manifest(package) if "=" in line)
+    start = 24 + size + 384 + int(says["executable_stored"])
+    archive = subprocess.run(["zstd", "-dc"], input=data[start:], check=True, capture_output=True).stdout
+    if len(archive) != int(says["assets_size"]) or hashlib.sha256(archive).hexdigest() != says["assets_sha256"]:
+        raise AssertionError("the assets are not what the manifest says")
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        return tar.extractfile(name).read()
 
 
 class PackageTest(unittest.TestCase):
@@ -404,7 +438,7 @@ class PackageTest(unittest.TestCase):
                              "bridge-optional=status,live-settings,gamepad,touch,car-data,companion",
                              "bridge-cds=driving.speedActual,driving.odometer,driving.gear"):
                     self.assertIn(line, out)
-                self.assertTrue(any(line.startswith("assets_size=") for line in manifest(package)), "no notices in it")
+                self.assertEqual(asset(package, "NOTICE.txt"), (ROOT / "legal/NOTICE.txt").read_bytes())
                 data = bytearray(package.read_bytes())
                 data[-1] ^= 1
                 package.write_bytes(data)

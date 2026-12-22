@@ -6,7 +6,7 @@ In a car only the mileage has been checked ([what and when](compatibility.md#wha
 | --- | --- |
 | `test_core` | Dates, distances, due rules, records and the file format, with a second, simpler calculator and seeded random cases |
 | `test_store` | Saving and loading with the disk failing or the power going at every single step |
-| `test_ui` | Whole jobs by the knob alone, a fresh install, updates from 0.1.0-beta.1 and beta.2, the mileage from the car and what happens when it stops or leaps, the editing lock, repair, and 6 random walks through the app that are reloaded and compared |
+| `test_ui` | Whole jobs by the knob alone, a fresh install, updates from all three betas, the mileage from the car and what happens when it stops, comes and goes, leaps, or the odometer is replaced, lists that are sorted anew under the knob, the editing lock, repair, and 6 random walks through the app that are reloaded and compared |
 | `render_gallery` | Every screen at five sizes, with no text cut |
 | `test_app.py` | The real program on a virtual display: launch, saved book, moving car, damaged book, idle load, phone page, signed packages |
 | `bench` | Times with a full book. Not a pass or fail test |
@@ -50,13 +50,13 @@ Use only a car that is parked and stays parked. Write down the unit, the NBT Man
 
 1. Install the package. Note which permissions NBT Manager lists.
 2. Open GarageBook. The welcome page appears, and the footer changes to **In Park** (or **Standing still**) within a few seconds.
-3. Set the units. The mileage is filled in: compare every digit with the cluster, once in miles and once in kilometres. In miles it may differ by 1. Choose **It matches** only if it does. Track two items and choose **Done**. In Park, no question whether the car is parked should come up. In Neutral with the parking brake on, it should.
+3. Set the units. The mileage is filled in: compare every digit with the cluster, once in miles and once in kilometres. In miles it may differ by 1. Choose **It matches** only if it does. Track two items and choose **Done**. In Park, no question whether the car is parked should come up. If the footer says **In gear** although the car is in Park, note it: the app then cannot be edited in this car.
 4. Log a job, check that the mileage is filled in, and save it. Close the app by holding BACK, and open it again. The record is there.
 5. After a normal trip, open GarageBook and compare the mileage with the cluster again.
 6. Correct the record, then void it. All three entries are in the history.
 7. Fit a part. After the next trip, check the distance on it. Replace it.
 8. Make a backup, log another job, and go back to the backup.
-9. With a job half entered, shift to reverse with your foot on the brake so that the camera appears, then go back to Park. The app returns, and nothing was saved.
+9. With a job half entered, shift to reverse with your foot on the brake so that the camera appears, then go back to Park. The app returns, and nothing was saved. In any gear but Park the footer says **Not in Park: read only**.
 10. While the car is driven, only the summary shows and its buttons are grey. The odometer moves on.
 11. Lock the car until iDrive sleeps, then come back. The book is complete.
 12. Open the phone page. The car and the time are at its top. Look through the schedule and the history, then switch iDrive to another screen: the time stops. Switch back: it goes on.

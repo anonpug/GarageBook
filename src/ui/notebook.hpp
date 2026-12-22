@@ -3,9 +3,10 @@
  *
  *  - The knob is enough for everything: turn, press, BACK.
  *  - Nothing is written before a review the owner has seen and pressed Save on.
- *  - Editing needs the car known to stand still, and Park or, where the
- *    gearbox has not said Park, the owner's word that it is parked. While it moves only the summary
- * shows.
+ *  - Editing needs the car known to stand still, and Park. Where the gearbox
+ *    says nothing, or Neutral without ever having said Park (a manual one), the
+ *    owner's word that it is parked does; in a gear nothing does. While the car
+ *    moves only the summary shows.
  *  - The disk is only touched in work(), which main.cpp calls once the screen
  *    that says so is up. "Saved" is said after the store said so. */
 #ifndef GARAGE_UI_NOTEBOOK_HPP
@@ -69,6 +70,9 @@ class Notebook {
   const Book& book() const { return book_; }
   Date today() const { return today_; }
   Motion motion() const { return motion_; }
+  /* Which mileage the distances come from when it is not the car's of now:
+   * "86,433 mi, read from the car 12/22/2026". Empty while it is. */
+  const char* mileage_of(char* out, size_t size) const;
   bool usable() const { return usable_; }
   size_t due_count();
   const DueRow& due_at(size_t index) { return due_[index]; }
@@ -113,6 +117,10 @@ class Notebook {
   struct Frame {
     uint8_t page;
     uint32_t arg, focus, first;
+    /* What the focus was on when it was last drawn: a list that is sorted anew
+     * keeps the knob on the same job. */
+    uint8_t on;  // a Command; kNoCommand: nothing to follow
+    uint32_t on_arg, on_focus, on_revision;
   };
   enum Command {
     kNoCommand,
@@ -191,6 +199,7 @@ class Notebook {
     kVoidDialog,
     kLowMileageDialog,
     kMatchesDialog,
+    kReplacedDialog,
     kSwitchDialog,
     kAddCarDialog,
     kRestoreDialog,
@@ -243,10 +252,17 @@ class Notebook {
   void saved_mileage();
   bool offered() const { return live_.known && book_.config.here == book_.config.active; }
   /* What the car says cannot have come from what the book has. */
-  bool odd() const { return live_.known && !book_.car_odometer_fits(live_.mm, today_); }
+  bool odd() const { return live_.known && !book_.car_odometer_fits(live_.mm, here_today_); }
   uint32_t live_km() const { return static_cast<uint32_t>(live_.mm / kMmPerKm); }
+  void work_out_today();
   void take_reading();
+  void compared(uint32_t km, bool replaced);
   void own_mileage(Mm mm);
+  void entered(Mm mm, bool replaced);
+  bool new_odometer(Mm mm, uint8_t source);
+  void ask_replaced(uint32_t value, bool typed);
+  /* The gearbox says that this is not parked. */
+  bool in_gear() const { return gear_ == kInGear || (gear_ == kInNeutral && has_park_); }
   void say(uint8_t tone, const char* format, ...) __attribute__((format(printf, 3, 4)));
   void ask(DialogId id, uint32_t arg, const char* title, const char* yes, const char* format, ...)
       __attribute__((format(printf, 6, 7)));
@@ -314,6 +330,7 @@ class Notebook {
   void card_event(const Event& e);
   void card_draft();
   void card_line(const char* label, const char* format, ...) __attribute__((format(printf, 3, 4)));
+  const char* as_of(char* out, size_t size) const;
   const char* date_text(const Date& d, char* out, size_t size) const;
 
   Store& store_;
@@ -324,8 +341,8 @@ class Notebook {
   uint64_t now_;
   Motion motion_;
   int32_t clock_day_;
-  Date today_;
-  bool parked_;  // the owner said so, since the car last moved or was lost
+  Date today_, here_today_;  // as the active car's book allows, and as that of the car itself does
+  bool parked_;              // the owner said so, since the car last moved or was lost
   Gear gear_;
   bool has_park_;  // the gearbox was in Park once: it says so when it is
   Reading live_;   // what the car says now
@@ -343,7 +360,8 @@ class Notebook {
 
   DialogId dialog_;
   uint32_t dialog_arg_, dialog_focus_, dialog_buttons_;
-  char dialog_title_[64], dialog_text_[240], dialog_yes_[24];
+  bool dialog_typed_;  // kReplacedDialog: the mileage was typed
+  char dialog_title_[64], dialog_text_[240], dialog_yes_[24], dialog_no_[24];
   Command held_;  // waits for "I am parked"
   uint32_t held_arg_;
 

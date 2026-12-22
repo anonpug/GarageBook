@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "beta1_jobs.hpp"
 #include "check.hpp"
 #include "fake_disk.hpp"
 #include "nbt/ui/renderer.hpp"
@@ -111,7 +112,10 @@ struct Car {
     if (n.view().dialog.shown && !strcmp(n.view().dialog.title, "Is the car parked?")) key(kPress);
   }
   void home() {
-    while (n.view().layout != kHomeLayout) key(kBackKey);
+    while (n.view().layout != kHomeLayout) {
+      key(kBackKey);
+      if (n.view().dialog.shown) key(kTurnRight), key(kPress);  // leave without saving
+    }
   }
   void confirm() {
     while (n.view().picker.button < 0) key(kPress);
@@ -352,6 +356,61 @@ static void all(const char* dir, int width, int height) {
     d.key(kTurnLeft, 9);
     d.confirm();
     s.take(d.n, "job-doubt");
+    // The odometer was replaced.
+    d.home();
+    d.quiet();
+    d.press("Odometer");
+    d.press("It matches the cluster");
+    s.take(d.n, "ask-replaced");
+    d.key(kTurnRight);
+    d.key(kPress);
+    d.home();
+    s.take(d.n, "home-replaced");
+    d.press("Schedule");
+    d.key(kTurnRight);
+    s.take(d.n, "schedule-replaced");
+    d.key(kTurnRight);
+    s.take(d.n, "schedule-replaced");
+    d.home();
+    d.press("Parts");
+    d.key(kTurnRight, 2);
+    s.take(d.n, "parts-replaced");
+    d.home();
+    d.press("History");
+    d.key(kTurnRight, 3);
+    s.take(d.n, "history-replaced");
+    d.press("Odometer");
+    s.take(d.n, "record-replaced");
+  }
+  // Mileages that 0.1.0-beta.1 took from the car, never compared; then lost.
+  {
+    Car d;
+    d.disk.files.clear();
+    d.disk.files["garagebook.dat"] =
+        std::vector<uint8_t>(kBeta1Jobs, kBeta1Jobs + sizeof(kBeta1Jobs));
+    CHECK(d.n.start(true));
+    d.pass();
+    s.take(d.n, "home-uncompared");
+    d.press("Schedule");
+    d.key(kTurnRight);
+    s.take(d.n, "schedule-uncompared");
+    d.home();
+    d.odometer = Reading::at(139100 * kMmPerKm);
+    d.quiet();
+    d.press("Odometer");
+    d.press("It matches the cluster");
+    d.home();
+    d.odometer = Reading::none();
+    d.quiet();
+    s.take(d.n, "home-lost");
+    d.press("Schedule");
+    s.take(d.n, "schedule-lost");
+    d.key(kTurnRight);
+    s.take(d.n, "schedule-lost");
+    d.home();
+    d.press("Parts");
+    d.key(kTurnRight, 2);
+    s.take(d.n, "parts-lost");
   }
 
   // Long names, numbers and units together.

@@ -15,6 +15,7 @@ const char* const kFilters[] = {"All", "Due and soon", "Favorites", "Unknown"};
 const unsigned kRows = 12;  // of a list at a time: well inside the page's 4 KiB
 
 const char* name_of(uint32_t item) {
+  if (!item) return "Odometer";
   const CatalogEntry* c = catalog_find(static_cast<uint16_t>(item));
   return c ? c->name : "Item";
 }
@@ -86,6 +87,10 @@ bool Phone::update(Notebook& book, uint64_t now, int32_t clock_minute) {
     first_ = 0;
     build(book);
   }
+  /* A write that failed may have reached the phone all the same. If the page is
+   * by now what was last written with success, the SDK would not write it again:
+   * this line makes it another one. */
+  if (failed_) page_.text("Sent again: an update was not written.");
   changed_ = !page_.publish();
   failed_ = changed_ ? failed_ + 1 : 0;
   return !changed_;
@@ -104,7 +109,7 @@ bool Phone::build(Notebook& book) {
     case kSchedule:
       return schedule(book);
     case kParts:
-      return parts(book.book());
+      return parts(book);
     case kHistory:
       return history(book.book());
     case kStatus:
@@ -140,30 +145,37 @@ void Phone::as_of(const Notebook& n) {
         "The book is damaged. This is the copy from before the last save: repair it in the car.");
 }
 
-void Phone::home(Notebook& n) {
-  const Book& b = n.book();
-  const Settings& set = b.config.settings;
-  const Profile& car = b.config.profiles[b.config.active];
-  char text[121], odo[32], day[24], left[64];
+/* What every distance on the page is worked out from. */
+void Phone::mileage(const Notebook& n) {
+  const Config& c = n.book().config;
+  const Profile& car = c.profiles[c.active];
+  char text[121], of[80], odo[32];
   if (!car.odo.known)
     snprintf(text, sizeof(text), "Mileage %s",
              n.unchecked() ? "not checked with the cluster yet" : "not known");
+  else if (n.live())
+    snprintf(text, sizeof(text), "%s, read from the car at that time",
+             fmt_reading(car.odo, static_cast<Unit>(c.settings.unit), odo, sizeof(odo)));
   else
-    snprintf(text, sizeof(text), "%s, %s %s%s",
-             fmt_reading(car.odo, static_cast<Unit>(set.unit), odo, sizeof(odo)),
-             car.odo_source == kFromCar ? "read from the car" : "entered",
-             car.odo_date.known ? fmt_date(car.odo_date, set.date_format, day, sizeof(day))
-                                : "on an unknown date",
+    snprintf(text, sizeof(text), "%s%s%s",
+             n.unchecked() ? "" : "Last known: ", n.mileage_of(of, sizeof(of)),
              n.unchecked() ? ". The car says something else: check it" : "");
   page_.text(text);
-  unsigned counts[3] = {0, 0, 0}, shown = 0;
+}
+
+void Phone::home(Notebook& n) {
+  const Book& b = n.book();
+  const Settings& set = b.config.settings;
+  char text[121], left[64];
+  mileage(n);
+  unsigned counts[3] = {0, 0, 0}, partly = 0, shown = 0;
   for (size_t i = 0; i < n.due_count(); ++i) {
     const DueRow& r = n.due_at(i);
     const Status s = r.due.status;
     if (s <= kDueNow)
       ++counts[0];
     else if (s == kSoon)
-      ++counts[1];
+      ++counts[1], partly += r.due.partial;
     else if (s == kUnknown)
       ++counts[2];
     if (shown >= 5 || (s > kSoon && s != kNotDue)) continue;
@@ -176,11 +188,16 @@ void Phone::home(Notebook& n) {
     page_.text(n.due_count() ? "No service can be worked out yet." : "Nothing is tracked yet.");
   snprintf(text, sizeof(text), "%u due or overdue, %u due soon, %u not known", counts[0], counts[1],
            counts[2]);
+  if (partly) {
+    const size_t at = strlen(text);
+    snprintf(text + at, sizeof(text) - at, ". %u of those soon may be due already", partly);
+  }
   page_.text(text);
 }
 
 bool Phone::schedule(Notebook& n) {
   const Settings& set = n.book().config.settings;
+  mileage(n);
   page_.choice("filter", "Which", kFilters[filter_], kFilters, 4);
   Window w(first_);
   for (size_t i = 0; i < n.due_count(); ++i) {
@@ -202,7 +219,9 @@ bool Phone::schedule(Notebook& n) {
   return w.reached();
 }
 
-bool Phone::parts(const Book& b) {
+bool Phone::parts(Notebook& n) {
+  const Book& b = n.book();
+  mileage(n);
   const Unit unit = static_cast<Unit>(b.config.settings.unit);
   Window w(first_);
   for (uint32_t i = b.config.part_count; i-- > 0;) {

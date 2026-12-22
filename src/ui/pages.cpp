@@ -154,7 +154,10 @@ void Notebook::refresh_history() {
 const char* Notebook::event_name(const Event& e, char* out, size_t size) const {
   const Part* p = e.kind == kPartEvent ? book_.part(e.item) : NULL;
   if (p) return fmt_part(*p, out, size);
-  snprintf(out, size, "%s", e.kind == kPartEvent ? "Part" : item_name(e.item));
+  snprintf(out, size, "%s",
+           e.kind == kPartEvent       ? "Part"
+           : e.kind == kOdometerEvent ? "Odometer"
+                                      : item_name(e.item));
   return out;
 }
 
@@ -171,7 +174,7 @@ void Notebook::build() {
   v.section = static_cast<int8_t>(depth_ > 1 ? section_of(stack_[1].page) : -1);
   fmt_reading(book_.config.profiles[book_.config.active].odo, unit(), v.odo, sizeof(v.odo));
   if (!book_.config.profiles[book_.config.active].odo.known) v.odo[0] = 0;
-  v.locked = motion_ != kStandingStill || !store_.writable();
+  v.locked = motion_ != kStandingStill || !store_.writable() || in_gear();
   char where[48];
   if (motion_ == kMoving)
     PUT(where, "Car is moving");
@@ -179,6 +182,8 @@ void Notebook::build() {
     PUT(where, "Read only");
   else if (motion_ == kMotionUnknown)
     PUT(where, "No car speed: read only");
+  else if (in_gear())
+    PUT(where, "%s", has_park_ ? "Not in Park: read only" : "In gear: read only");
   else
     PUT(where, "%s", gear_ == kInPark ? "In Park" : "Standing still");
   PUT(v.footer, "Car %u  |  %s", book_.config.active + 1u, where);
@@ -194,13 +199,21 @@ void Notebook::build() {
   } else {
     v.layout = kRowsLayout;
     Frame& f = top();
-    for (int pass = 0; pass < 2; ++pass) {
+    uint32_t follow = f.on != kNoCommand && f.on_focus == f.focus && f.on_revision != data_revision_
+                          ? f.on
+                          : static_cast<uint32_t>(kNoCommand);
+    for (int pass = 0; pass < 3; ++pass) {
       if (f.focus < f.first) f.first = f.focus;
       if (f.focus >= f.first + visible_) f.first = f.focus - visible_ + 1;
       Rows r(v, f, visible_);
+      r.follow = static_cast<Command>(follow);
+      r.follow_arg = f.on_arg;
       build_rows(r);
+      const bool moved = follow != kNoCommand && r.found != f.focus && r.found < r.n;
+      follow = kNoCommand;
       const uint32_t most_first = r.n > visible_ ? r.n - visible_ : 0;
-      if (r.n && (f.focus >= r.n || f.first > most_first)) {  // the list got shorter
+      if (moved || (r.n && (f.focus >= r.n || f.first > most_first))) {
+        if (moved) f.focus = r.found;  // sorted anew; else the list got shorter
         if (f.focus >= r.n) f.focus = r.n - 1;
         if (f.first > most_first) f.first = most_first;
         memset(v.rows, 0, sizeof(v.rows));
@@ -214,6 +227,10 @@ void Notebook::build() {
       v.focus = f.focus;
       focus_command_ = r.command;
       focus_arg_ = r.arg;
+      f.on = static_cast<uint8_t>(r.command);
+      f.on_arg = r.arg;
+      f.on_focus = f.focus;
+      f.on_revision = data_revision_;
       const char* detail = v.row_count ? v.rows[f.focus - f.first].detail : "";
       if (v.card.shown) {
         if (detail[0] && v.card.text_tone != kWarn) PUT(v.card.text, "%s", detail);
@@ -229,7 +246,7 @@ void Notebook::build() {
     PUT(v.dialog.title, "%s", dialog_title_);
     PUT(v.dialog.text, "%s", dialog_text_);
     v.dialog.button_count = dialog_buttons_;
-    PUT(v.dialog.buttons[0], "%s", dialog_buttons_ == 1 ? "OK" : "Cancel");
+    PUT(v.dialog.buttons[0], "%s", dialog_no_);
     if (dialog_buttons_ > 1) PUT(v.dialog.buttons[1], "%s", dialog_yes_);
     v.dialog.focus = dialog_focus_;
   }
@@ -288,13 +305,20 @@ void Notebook::card_item(uint16_t item, const DueInfo* due) {
       fmt_due(d, set, c.text, sizeof(c.text));
       c.text_tone = kMuted;
     }
-    if (d.unsure) {
+    char odo[80];
+    if (d.unsure)
       PUT(c.text, "A record without a date or mileage may be newer. Correct it in History.");
-      c.text_tone = kMuted;
-    }
+    else if (d.uncompared)
+      PUT(c.text, "The car's mileage then was never compared. See Mileage.");
+    else if (d.replaced)
+      PUT(c.text, "The odometer was replaced since. The next job starts a new count.");
+    else if (d.has_distance && as_of(odo, sizeof(odo))[0])
+      PUT(c.text, "Distance as of %s.", odo);
+    if (c.text[0]) c.text_tone = kMuted;
   }
+  const bool unsure = due && due->last_unsure;
   if (last) {
-    card_line("Last done", "%s", date_text(last->date, text, sizeof(text)));
+    card_line(unsure ? "Last known" : "Last done", "%s", date_text(last->date, text, sizeof(text)));
     if (!c.big[0]) card_line("at", "%s", fmt_reading(last->odo, unit(), text, sizeof(text)));
   } else if (!c.text[0]) {
     PUT(c.text, "No job recorded yet.");
@@ -319,7 +343,12 @@ void Notebook::card_part(const Part& p, const Usage& u) {
   if (u.clash)
     PUT(c.text, "A record lies before the one it follows, so the total is not certain.");
   else if (u.fitted && !u.complete)
-    PUT(c.text, "A mileage is missing, so the total is not certain.");
+    PUT(c.text, "A mileage is missing or cannot be compared, so the total is not certain.");
+  char odo[80];
+  if (!c.text[0] && u.fitted && u.any_distance && as_of(odo, sizeof(odo))[0]) {
+    PUT(c.text, "Distance as of %s.", odo);
+    c.text_tone = kMuted;
+  }
 }
 
 void Notebook::card_event(const Event& e) {
@@ -375,12 +404,16 @@ void Notebook::build_home() {
   const Settings& set = book_.config.settings;
   const Profile& car = book_.config.profiles[book_.config.active];
 
-  unsigned due = 0, soon = 0, told = 0, unknown = 0;
+  // A list sorted anew keeps the knob on the same job, or lets go of it.
+  Frame& f = top();
+  const bool on_job = f.on == kGoItem && f.on_focus == f.focus;
+  unsigned due = 0, soon = 0, told = 0, unknown = 0, partly = 0;
   bool by_distance = false;
   for (size_t i = 0; i < due_count_; ++i) {
     const Status s = due_[i].due.status;
     due += s <= kDueNow;
     soon += s == kSoon;
+    partly += s == kSoon && due_[i].due.partial;
     told += s == kNotDue;
     unknown += s == kUnknown;
     by_distance = by_distance || (s == kNotDue && due_[i].due.has_distance);
@@ -417,21 +450,24 @@ void Notebook::build_home() {
   }
   if (!due && !soon && told) {
     // Only what is known for every job is said for all of them.
-    if (unknown)
-      PUT(v.status, "No known job is due");
-    else if (by_distance && unchecked())
-      PUT(v.status, "Nothing due at %s", fmt_reading(car.odo, unit(), day_text, sizeof(day_text)));
-    else if (by_distance && !live() && car.odo_date.known && today_.known &&
-             car.odo_date.day < today_.day)
-      PUT(v.status, "Nothing due as of %s", date_text(car.odo_date, day_text, sizeof(day_text)));
+    // And of a mileage that is not the car's of now it is said which one.
+    const char* const what = unknown ? "No known job is due" : "Nothing due";
+    if (!by_distance || live())
+      PUT(v.status, "%s", what);
+    else if (!unchecked() && car.odo_date.known && today_.known && car.odo_date.day < today_.day)
+      PUT(v.status, "%s as of %s", what, date_text(car.odo_date, day_text, sizeof(day_text)));
     else
-      PUT(v.status, "Nothing due");
+      PUT(v.status, "%s at %s", what, fmt_reading(car.odo, unit(), day_text, sizeof(day_text)));
   } else if (!due && !soon && due_count_) {
     PUT(v.status, "Log jobs and set intervals to see what is due");
   }
   if (unknown && (due || soon || told)) {
     const size_t n = strlen(v.status);
     snprintf(v.status + n, sizeof(v.status) - n, ", %u unknown", unknown);
+  }
+  if (partly) {  // soon by one limit, and the other cannot be told
+    const size_t n = strlen(v.status);
+    snprintf(v.status + n, sizeof(v.status) - n, ", %u may be sooner", partly);
   }
   v.status_tone = due ? kBad : soon ? kWarn : kMuted;
 
@@ -455,9 +491,12 @@ void Notebook::build_home() {
   Latest latest(book_);
   for (size_t i = 0; i < due_count_; ++i)
     if (due_[i].due.last) latest.add(book_.index_of(*due_[i].due.last));
-  bool unsure;
-  const int newest = latest.get(&unsure);
+  unsigned doubt;
+  const int newest = latest.get(&doubt);
+  v.home.last_unsure = doubt != 0;
   const Event* last = newest < 0 ? NULL : &book_.event(static_cast<uint32_t>(newest));
+  for (size_t i = 0; i < due_count_ && !v.home.last_unsure; ++i)
+    v.home.last_unsure = due_[i].due.last_unsure;
   for (size_t i = 0; last && i < due_count_; ++i) {  // of jobs done together, the first
     const Event* e = due_[i].due.last;
     if (e && e->txn == last->txn && e->id < last->id) last = e;
@@ -467,8 +506,9 @@ void Notebook::build_home() {
     v.home.last_icon = item_icon(last->item);
     PUT(v.home.last[0], "%s", item_name(last->item));
     PUT(v.home.last[1], "%s", date_text(last->date, day, sizeof(day)));
-    if (last->odo.known && car.odo.known && car.odo.mm >= last->odo.mm)
-      PUT(v.home.last[2], "%s ago", fmt_span(car.odo.mm - last->odo.mm, unit(), ago, sizeof(ago)));
+    Mm since;
+    if (book_.driven_since(book_.index_of(*last), &since))
+      PUT(v.home.last[2], "%s ago", fmt_span(since, unit(), ago, sizeof(ago)));
     else
       PUT(v.home.last[2], "%s", fmt_reading(last->odo, unit(), odo, sizeof(odo)));
   } else {
@@ -493,8 +533,19 @@ void Notebook::build_home() {
 #else
   PUT(v.keys, "%s", v.home.passive ? "BACK: CLOSE" : "OPTION: SETTINGS");
 #endif
-  if (top().focus >= kFirstJobSlot + home_jobs_) top().focus = 0;
-  const uint32_t at = v.focus = top().focus;
+  if (on_job) {
+    uint32_t i = 0;
+    while (i < home_jobs_ && home_items_[i] != f.on_arg) ++i;
+    f.focus = i < home_jobs_ ? kFirstJobSlot + i : 0;
+  }
+  if (f.focus >= kFirstJobSlot + home_jobs_) f.focus = 0;
+  const uint32_t at = v.focus = f.focus;
+  f.on = kNoCommand;
+  if (at >= kFirstJobSlot) {
+    f.on = kGoItem;
+    f.on_arg = home_items_[at - kFirstJobSlot];
+    f.on_focus = at;
+  }
   if (v.home.passive) return;
   if (at >= kFirstJobSlot) {
     focus_command_ = kGoItem;
@@ -705,7 +756,11 @@ void Notebook::page_schedule(Rows& r) {
   static const char* const kNames[] = {"All", "Due and soon", "Favorites", "Unknown",
                                        "Not tracked"};
   PUT(v.title, "Schedule");
-  PUT(v.note, "What comes first is at the top. Press a job for its intervals and history.");
+  char odo[80];
+  if (mileage_of(odo, sizeof(odo))[0])
+    PUT(v.note, "What comes first is at the top. Distances are worked out from %s.", odo);
+  else
+    PUT(v.note, "What comes first is at the top. Press a job for its intervals and history.");
   const Settings& set = book_.config.settings;
   PUT(r.add(kCycleSchedule, 0, "Show").value, "%s", kNames[schedule_filter_]);
   const uint32_t before = r.n;
@@ -729,7 +784,7 @@ void Notebook::page_schedule(Rows& r) {
           (schedule_filter_ == 3 && d.status != kUnknown))
         continue;
       if (!r.wanted()) {
-        r.skip();
+        r.skip(kGoItem, s.item);
         continue;
       }
       if (r.n == r.focus) card_item(s.item, &d);
@@ -769,7 +824,8 @@ void Notebook::page_item(Rows& r) {
   card_item(s->item, &d);
   r.add(kLogItem, id, "Log this job").action = true;
   {
-    ViewRow& row = r.add(d.last ? kGoRecord : kNoCommand, d.last ? d.last->id : 0, "Last job");
+    ViewRow& row = r.add(d.last ? kGoRecord : kNoCommand, d.last ? d.last->id : 0,
+                         d.last_unsure ? "Last known job" : "Last job");
     if (d.last) {
       PUT(row.value, "%s, %s", date_text(d.last->date, c, sizeof(c)),
           fmt_reading(d.last->odo, unit(), b, sizeof(b)));
@@ -855,7 +911,7 @@ void Notebook::page_log(Rows& r) {
       const Schedule& s = *due_[i].schedule;
       if (s.favorite != (favorite == 1)) continue;
       if (!r.wanted()) {
-        r.skip();
+        r.skip(kLogItem, s.item);
         continue;
       }
       if (r.n == r.focus) card_item(s.item, &due_[i].due);
@@ -958,15 +1014,21 @@ void Notebook::page_review(Rows& r) {
   char date[24], odo[32];
   date_text(d.date, date, sizeof(date));
   fmt_reading(d.odo, unit(), odo, sizeof(odo));
-  const Reading& last = book_.config.profiles[book_.config.active].odo;
+  const uint8_t car = book_.config.active;
+  const Reading& last = book_.config.profiles[car].odo;
+  const bool further = !live() && d.odo.known && (!last.known || d.odo.mm > last.mm);
+  const Event* old = d.link ? book_.find_event(d.link) : NULL;
   PUT(v.note, "%s, %s", date, odo);
   card_draft();
   char* text = v.card.text;
   if (text[0]) {
     // The doubt comes first.
+  } else if (further && last.known && old && !book_.may_raise(book_.index_of(*old))) {
+    PUT(v.card.text, "The car's mileage stays %s. If that is wrong, enter it on the Mileage page.",
+        fmt_reading(last, unit(), odo, sizeof(odo)));
   } else if (d.kind == Draft::kCorrection) {
     PUT(v.card.text, "The original stays in the history, marked as corrected.");
-  } else if (!live() && d.odo.known && (!last.known || d.odo.mm > last.mm)) {
+  } else if (further && book_.odometer_at(car, d.date) == book_.odometer_now(car)) {
     PUT(v.card.text, "The car's mileage becomes %s.", odo);
   } else {
     PUT(v.card.text, "Nothing is saved until you press Save.");
@@ -994,7 +1056,11 @@ void Notebook::page_parts(Rows& r) {
   static const char* const kNames[] = {"Fitted now", "Not fitted", "All"};
   PUT(v.title, "Parts");
   refresh_parts();
-  PUT(v.note, "A part collects distance while it is fitted.");
+  char odo[80];
+  if (mileage_of(odo, sizeof(odo))[0])
+    PUT(v.note, "A part collects distance while it is fitted, here up to %s.", odo);
+  else
+    PUT(v.note, "A part collects distance while it is fitted.");
   PUT(r.add(kCyclePartFilter, 0, "Show").value, "%s", kNames[part_filter_]);
   r.add(kGoPartGroups, 0, "Add a part").action = true;
   const uint32_t before = r.n;
@@ -1004,7 +1070,7 @@ void Notebook::page_parts(Rows& r) {
         (part_filter_ == 1 && fitted_[i]))
       continue;
     if (!r.wanted()) {
-      r.skip();
+      r.skip(kGoPart, p.id);
       continue;
     }
     const Usage u = book_.usage(p);
@@ -1131,6 +1197,8 @@ void Notebook::page_record(Rows& r) {
     PUT(v.note, how == kVoids ? "Voided: it no longer counts."
                               : "Corrected by a later record: no longer counts.");
     v.note_tone = kWarn;
+  } else if (e->kind == kOdometerEvent) {
+    PUT(v.note, "Mileages from before are not compared with those after it.");
   } else if (e->link_kind == kCorrects) {
     PUT(v.note, "This record corrects an earlier one.");
   }
@@ -1144,7 +1212,7 @@ void Notebook::page_record(Rows& r) {
   if (replaced && how == kCorrects) r.add(kGoRecord, book_.replaced_by(at)->id, "The correction");
   if (e->link_kind == kCorrects) r.add(kGoRecord, e->link, "What it corrects");
   if (!replaced) {
-    r.add(kCorrect, e->id, "Correct it");
+    if (e->kind != kOdometerEvent) r.add(kCorrect, e->id, "Correct it");
     const bool may = book_.may_void(at);
     ViewRow& row = r.add(kVoid, e->id, "Void it", may);
     if (!may) PUT(row.detail, "Later records of this part build on it");

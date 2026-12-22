@@ -65,7 +65,7 @@ In a car only the mileage has been checked, on NBT Evo. See [compatibility](docs
 
 Turn the knob to choose and press to open. Tilt it left or right to go from one section to the next. **BACK** goes one step back, and holding it closes the app. On NBT Evo, **OPTION** switches between the dashboard and Settings.
 
-Entries can be changed only while the car stands still and is in Park. If the car does not report Park, the app asks you once per stop.
+Entries can be changed only while the car stands still and is in Park. If the car reports no gear, or Neutral as a manual gearbox does, the app asks you once per stop.
 
 ## On your phone
 

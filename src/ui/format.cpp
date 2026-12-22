@@ -108,6 +108,10 @@ const char* fmt_due(const DueInfo& d, const Settings& s, char* out, size_t size)
     snprintf(out, size, "No job recorded");
   else if (!d.base)
     snprintf(out, size, "No job that restarts it");
+  else if (d.uncompared)
+    snprintf(out, size, "Mileage not compared");
+  else if (d.replaced)
+    snprintf(out, size, "Odometer was replaced");
   else
     snprintf(out, size, "Cannot be worked out");
   return out;
