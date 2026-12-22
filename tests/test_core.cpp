@@ -1,0 +1,425 @@
+// SPDX-License-Identifier: MPL-2.0
+/* Dates, distances, the due rules, the history and its file. Plan ids (G01...)
+ * are the release matrix's. */
+#include <string.h>
+#include <time.h>
+#include <vector>
+
+#include "app/standstill.hpp"
+#include "app/today.hpp"
+#include "check.hpp"
+#include "core/book.hpp"
+#include "core/codec.hpp"
+
+using namespace garage;
+
+static uint64_t rng = 0x9e3779b97f4a7c15ull;
+static uint32_t roll(uint32_t below) {
+  rng ^= rng << 13, rng ^= rng >> 7, rng ^= rng << 17;
+  return static_cast<uint32_t>((rng >> 16) % below);
+}
+static int32_t ymd(int y, int m, int d) {
+  const Civil c = {y, m, d};
+  return days_from_civil(c);
+}
+static Mm mi(int32_t n) { return n * kMmPerMile; }
+
+static Applied add(Book& b, unsigned item, Action a, Reading odo, Date date, uint32_t link = 0,
+                   LinkKind how = kNoLink, EventKind kind = kServiceEvent) {
+  Txn t = b.begin();
+  Txn::Item& i = t.items[t.count++];
+  i.kind = kind, i.action = a, i.item = item, i.odo = odo, i.date = date, i.link = link, i.link_kind = how;
+  return b.apply(t);
+}
+static uint32_t add_part(Book& b, unsigned preset, Reading odo, Date date) {
+  Txn t = b.begin();
+  t.has_part = true;
+  t.part.preset = preset;
+  Txn::Item& i = t.items[t.count++];
+  i.kind = kPartEvent, i.action = kInstalled, i.new_part = true, i.odo = odo, i.date = date;
+  CHECK(b.apply(t) == kApplied);
+  return b.config.parts[b.config.part_count - 1].id;
+}
+static uint32_t last_id(const Book& b) { return b.event(b.event_count() - 1).id; }
+
+static void dates() {
+  CHECK(ymd(1970, 1, 1) == 0 && ymd(2000, 3, 1) == 11017);
+  // Against the C library, every day the book takes.
+  for (int32_t d = ymd(1950, 1, 1); d <= ymd(2099, 12, 31); ++d) {
+    const time_t t = static_cast<time_t>(d) * 86400;
+    struct tm tm;
+    gmtime_r(&t, &tm);
+    const Civil c = civil_from_days(d);
+    CHECK(c.year == tm.tm_year + 1900 && c.month == tm.tm_mon + 1 && c.day == tm.tm_mday);
+    CHECK(civil_valid(c) && days_from_civil(c) == d);
+  }
+  // G06: month ends and leap days.
+  CHECK(add_months(ymd(2026, 1, 31), 1) == ymd(2026, 2, 28));
+  CHECK(add_months(ymd(2028, 1, 31), 1) == ymd(2028, 2, 29));
+  CHECK(add_months(ymd(2028, 2, 29), 12) == ymd(2029, 2, 28));
+  CHECK(add_months(ymd(2026, 12, 31), 2) == ymd(2027, 2, 28));
+  CHECK(add_months(ymd(2026, 8, 15), 24) == ymd(2028, 8, 15));
+  const Civil bad = {2027, 2, 29};
+  CHECK(!civil_valid(bad));
+}
+
+static void distances() {
+  // G08: a typed reading comes back as typed, however often the unit changes.
+  for (int n = 0; n < 20000; ++n) {
+    const int32_t v = static_cast<int32_t>(roll(kMaxUnits + 1));
+    Mm mm;
+    CHECK(to_mm(v, kMiles, &mm) && to_units(mm, kMiles) == v && to_units_down(mm, kMiles) == v);
+    CHECK(to_mm(v, kKilometres, &mm) && to_units(mm, kKilometres) == v);
+  }
+  Mm mm;
+  CHECK(!to_mm(-1, kMiles, &mm) && !to_mm(kMaxUnits + 1, kMiles, &mm));
+  CHECK(to_units(mi(100), kKilometres) == 161 && to_units_down(kMmPerMile - 1, kMiles) == 0);
+  CHECK(to_units_down(-(kMmPerMile - 1), kMiles) == 0 && to_units(-mi(3), kMiles) == -3);
+}
+
+static void due_rules() {
+  Book b;
+  CHECK(b.init());
+  const Date today = Date::at(ymd(2026, 12, 22));
+  Schedule* s = b.track(0, 1);
+  CHECK(s && b.due(*s, today).status == kTrackOnly);
+  s->every = mi(5000);
+  CHECK(b.due(*s, today).status == kUnknown);  // G01: nothing known, nothing claimed
+  CHECK(add(b, 1, kServiced, Reading::at(mi(82500)), Date::none()) == kApplied);
+  s = b.schedule(0, 1);
+  CHECK(b.due(*s, today).status == kUnknown && b.due(*s, today).has_due_at);
+  // G05 and the plan's example.
+  CHECK(b.confirm_odometer(mi(86420), today));
+  DueInfo d = b.due(*s, today);
+  CHECK(d.status == kNotDue && d.left == mi(1080) && d.due_at == mi(87500));
+  b.confirm_odometer(mi(87000), today);
+  CHECK(b.due(*s, today).status == kSoon);
+  b.config.settings.reminders = false;  // G28
+  CHECK(b.due(*s, today).status == kNotDue);
+  b.config.settings.reminders = true;
+  s->own_lead = true, s->lead = mi(100);
+  CHECK(b.due(*s, today).status == kNotDue);
+  b.confirm_odometer(mi(87499), today);
+  CHECK(b.due(*s, today).status == kSoon);
+  b.confirm_odometer(mi(87500) - 1, today);
+  CHECK(b.due(*s, today).status == kSoon);
+  b.confirm_odometer(mi(87500), today);
+  CHECK(b.due(*s, today).status == kDueNow);
+  b.confirm_odometer(mi(87501), today);
+  CHECK(b.due(*s, today).status == kOverdue && b.due(*s, today).left == -mi(1));
+  // G09: a reading below the job's own gives no distance.
+  b.confirm_odometer(mi(80000), today);
+  CHECK(b.due(*s, today).status == kUnknown && !b.due(*s, today).has_distance);
+
+  // G07: two thresholds, one unknown.
+  s->own_lead = false;
+  s->months = 12;
+  b.confirm_odometer(mi(84000), today);
+  d = b.due(*s, today);
+  CHECK(d.status == kUnknown && d.partial && d.has_distance);
+  b.confirm_odometer(mi(90000), today);
+  d = b.due(*s, today);
+  CHECK(d.status == kOverdue && d.partial);
+  CHECK(add(b, 1, kServiced, Reading::at(mi(90000)), Date::at(ymd(2026, 1, 31))) == kApplied);
+  s = b.schedule(0, 1);
+  d = b.due(*s, today);
+  CHECK(d.status == kNotDue && !d.partial && d.due_day == ymd(2027, 1, 31) && d.days_left == 40);
+  CHECK(b.due(*s, Date::at(ymd(2027, 1, 10))).status == kSoon);
+  CHECK(b.due(*s, Date::at(ymd(2027, 1, 31))).status == kDueNow);
+  CHECK(b.due(*s, Date::at(ymd(2027, 2, 1))).status == kOverdue);
+  CHECK(b.due(*s, Date::none()).status == kUnknown);
+  CHECK(b.due(*s, Date::at(ymd(2026, 1, 1))).status == kUnknown);  // the clock ran back
+
+  // G10: an inspection restarts nothing unless the owner says so.
+  CHECK(add(b, 9, kReplaced, Reading::at(mi(80000)), Date::none()) == kApplied);
+  CHECK(add(b, 9, kInspected, Reading::at(mi(89000)), Date::none()) == kApplied);
+  s = b.schedule(0, 9);
+  s->every = mi(20000);
+  d = b.due(*s, today);
+  CHECK(d.due_at == mi(100000) && d.last->action == kInspected && d.base->action == kReplaced);
+  s->resets |= bit(kInspected);
+  CHECK(b.due(*s, today).due_at == mi(109000));
+  s->every = mi(30000);
+  CHECK(b.due(*s, today).due_at == mi(119000) && b.event(3).odo.mm == mi(89000));
+}
+
+/* The due rules again, written another way, on random cases. */
+static void due_reference() {
+  Book b;
+  CHECK(b.init());
+  CHECK(add(b, 1, kServiced, Reading::none(), Date::none()) == kApplied);
+  Schedule* s = b.schedule(0, 1);
+  uint32_t seen[6] = {0};
+  for (int n = 0; n < 40000; ++n) {
+    Event& e = const_cast<Event&>(b.event(0));
+    e.odo = roll(5) ? Reading::at(static_cast<Mm>(roll(60)) * kMmPerKm) : Reading::none();
+    e.date = roll(5) ? Date::at(ymd(2026, 1, 1) + static_cast<int32_t>(roll(200))) : Date::none();
+    s->every = static_cast<Mm>(roll(40)) * kMmPerKm;
+    s->months = static_cast<uint16_t>(roll(7));
+    b.config.settings.lead = static_cast<Mm>(roll(12)) * kMmPerKm;
+    b.config.settings.lead_days = static_cast<uint16_t>(roll(40));
+    b.config.settings.reminders = roll(4) != 0;
+    b.config.profiles[0].odo = roll(6) ? Reading::at(static_cast<Mm>(roll(120)) * kMmPerKm) : Reading::none();
+    const Date today = roll(6) ? Date::at(ymd(2026, 1, 1) + static_cast<int32_t>(roll(420))) : Date::none();
+    bool over = false, now = false, soon = false, unknown = false;
+    const bool lead = b.config.settings.reminders;
+    if (s->every) {
+      const Reading r = b.config.profiles[0].odo;
+      if (!e.odo.known || !r.known || r.mm < e.odo.mm) unknown = true;
+      else {
+        const Mm gone = r.mm - e.odo.mm;
+        over |= gone > s->every, now |= gone == s->every;
+        soon |= lead && gone < s->every && s->every - gone <= b.config.settings.lead;
+      }
+    }
+    if (s->months) {
+      if (!e.date.known || !today.known || today.day < e.date.day) unknown = true;
+      else {
+        Civil c = civil_from_days(e.date.day);
+        for (unsigned m = 0; m < s->months; ++m)
+          if (++c.month == 13) c.month = 1, ++c.year;
+        while (!civil_valid(c)) --c.day;
+        const int32_t when = days_from_civil(c);
+        over |= today.day > when, now |= today.day == when;
+        soon |= lead && today.day < when && when - today.day <= b.config.settings.lead_days;
+      }
+    }
+    const Status want = !s->every && !s->months ? kTrackOnly
+                        : over ? kOverdue : now ? kDueNow : soon ? kSoon : unknown ? kUnknown : kNotDue;
+    const DueInfo d = b.due(*s, today);
+    CHECK(d.status == want);
+    CHECK(want == kTrackOnly || d.partial == unknown);
+    ++seen[want];
+  }
+  for (unsigned i = 0; i < 6; ++i) CHECK(seen[i] > 100);
+}
+
+static void history() {
+  Book b;
+  CHECK(b.init());
+  // G03: the same transaction twice adds nothing.
+  Txn t = b.begin();
+  t.count = 1;
+  t.items[0].kind = kServiceEvent, t.items[0].item = 1, t.items[0].action = kServiced;
+  t.items[0].odo = Reading::at(mi(1000));
+  CHECK(b.apply(t) == kApplied && b.apply(t) == kAlreadyApplied && b.event_count() == 1);
+  // G04: all or nothing: the second item's action is not one it takes.
+  t = b.begin();
+  t.count = 2;
+  t.items[0].kind = t.items[1].kind = kServiceEvent;
+  t.items[0].item = 2, t.items[0].action = kReplaced;
+  t.items[1].item = 21, t.items[1].action = kReplaced;
+  CHECK(b.apply(t) == kRefused && b.event_count() == 1 && !b.schedule(0, 2));
+
+  // G11: a correction dated earlier, then a void; the first record stays.
+  const uint32_t first = b.event(0).id;
+  CHECK(add(b, 1, kServiced, Reading::at(mi(5000)), Date::at(ymd(2026, 6, 1))) == kApplied);
+  const uint32_t second = last_id(b);
+  CHECK(add(b, 1, kServiced, Reading::at(mi(900)), Date::at(ymd(2025, 1, 1)), second, kCorrects) == kApplied);
+  const uint32_t fixed = last_id(b);
+  CHECK(b.event(1).odo.mm == mi(5000) && !b.current(1));
+  CHECK(b.replaced_by(1)->id == fixed);
+  CHECK(b.last_service(0, 1, 0xff)->id == first);  // 1000 mi is later than 900 mi
+  CHECK(add(b, 1, kServiced, Reading::none(), Date::none(), second, kCorrects) == kRefused);
+  CHECK(add(b, 1, kServiced, Reading::none(), Date::none(), first, kVoids) == kApplied);
+  CHECK(b.last_service(0, 1, 0xff)->id == fixed);
+  CHECK(add(b, 1, kServiced, Reading::none(), Date::none(), fixed, kVoids) == kApplied);
+  CHECK(!b.last_service(0, 1, 0xff) && b.event_count() == 5);
+
+  // A failed save takes everything back, a void too.
+  CHECK(add(b, 1, kServiced, Reading::at(mi(1)), Date::none()) == kApplied);
+  Config before = b.config;
+  const uint32_t count = b.event_count();
+  CHECK(add(b, 1, kServiced, Reading::none(), Date::none(), last_id(b), kVoids) == kApplied);
+  CHECK(!b.last_service(0, 1, 0xff));
+  b.roll_back(before, count);
+  CHECK(b.last_service(0, 1, 0xff) && b.event_count() == count);
+
+  // G13: another car sees none of it.
+  b.config.profiles[1].used = true;
+  b.config.active = 1;
+  CHECK(!b.last_service(1, 1, 0xff));
+  CHECK(add(b, 1, kServiced, Reading::none(), Date::none(), last_id(b), kVoids) == kRefused);
+  CHECK(add(b, 1, kServiced, Reading::at(kMaxMm + 1), Date::none()) == kRefused);
+  CHECK(add(b, 999, kServiced, Reading::none(), Date::none()) == kRefused);
+}
+
+static void parts() {
+  Book b;
+  CHECK(b.init());
+  b.confirm_odometer(mi(20000), Date::none());
+  // G12: replacing closes one part and opens another.
+  const uint32_t old = add_part(b, 80, Reading::at(mi(10000)), Date::at(ymd(2025, 1, 1)));
+  Usage u = b.usage(*b.part(old));
+  CHECK(u.fitted && u.complete && u.distance == mi(10000));
+  Txn t = b.begin();
+  t.count = 2;
+  t.has_part = true;
+  t.part.preset = 80;
+  t.items[0].kind = t.items[1].kind = kPartEvent;
+  t.items[0].item = old, t.items[0].action = kRemoved, t.items[0].odo = Reading::at(mi(18000));
+  t.items[1].new_part = true, t.items[1].action = kInstalled, t.items[1].odo = Reading::at(mi(18000));
+  CHECK(b.apply(t) == kApplied);
+  const uint32_t now = b.config.parts[1].id;
+  u = b.usage(*b.part(old));
+  CHECK(now != old && !u.fitted && u.complete && u.distance == mi(8000));
+  CHECK(b.usage(*b.part(now)).distance == mi(2000));
+  CHECK(add(b, old, kRemoved, Reading::none(), Date::none(), 0, kNoLink, kPartEvent) == kRefused);
+  CHECK(add(b, now, kInstalled, Reading::none(), Date::none(), 0, kNoLink, kPartEvent) == kRefused);
+  // Only the newest fitting or removal can be voided.
+  CHECK(!b.may_void(0) && b.may_void(1));
+  CHECK(add(b, old, kInstalled, Reading::none(), Date::none(), b.event(0).id, kVoids, kPartEvent) == kRefused);
+  CHECK(add(b, old, kRemoved, Reading::none(), Date::none(), b.event(1).id, kVoids, kPartEvent) == kApplied);
+  CHECK(b.usage(*b.part(old)).fitted);
+
+  // G27: a wheel set over two seasons, then one with a gap.
+  const uint32_t w = add_part(b, 62, Reading::at(mi(1000)), Date::none());
+  CHECK(add(b, w, kRemoved, Reading::at(mi(4000)), Date::none(), 0, kNoLink, kPartEvent) == kApplied);
+  CHECK(add(b, w, kInstalled, Reading::at(mi(9000)), Date::none(), 0, kNoLink, kPartEvent) == kApplied);
+  const uint32_t refit = last_id(b);
+  CHECK(add(b, w, kRemoved, Reading::at(mi(11000)), Date::none(), 0, kNoLink, kPartEvent) == kApplied);
+  u = b.usage(*b.part(w));
+  CHECK(u.complete && u.distance == mi(5000) && u.fittings == 2);
+  // A correction keeps its place between the others.
+  CHECK(add(b, w, kInstalled, Reading::at(mi(10000)), Date::none(), refit, kCorrects, kPartEvent) == kApplied);
+  u = b.usage(*b.part(w));
+  CHECK(!u.fitted && u.complete && u.distance == mi(4000));
+  CHECK(add(b, w, kInstalled, Reading::none(), Date::none(), 0, kNoLink, kPartEvent) == kApplied);
+  CHECK(add(b, w, kRemoved, Reading::at(mi(15000)), Date::none(), 0, kNoLink, kPartEvent) == kApplied);
+  u = b.usage(*b.part(w));
+  CHECK(!u.complete && u.any_distance && u.distance == mi(4000));
+}
+
+static std::vector<uint8_t> bytes_of(const Book& b) {
+  std::vector<uint8_t> v(encoded_size(b));
+  CHECK(encode(b, &v[0], v.size()) == v.size());
+  return v;
+}
+
+/* A book from random valid and invalid actions. */
+static void fill(Book& b, unsigned events) {
+  b.config.profiles[1].used = true;
+  unsigned tries = 0;
+  while (b.event_count() < events && ++tries < events * 20) {
+    b.config.active = static_cast<uint8_t>(roll(2));
+    const Reading odo = roll(4) ? Reading::at(mi(static_cast<int32_t>(roll(200000)))) : Reading::none();
+    const Date date = roll(4) ? Date::at(ymd(2015, 1, 1) + static_cast<int32_t>(roll(4300))) : Date::none();
+    const uint32_t kind = roll(10);
+    if (kind < 6) {
+      add(b, catalog_at(roll(static_cast<uint32_t>(catalog_count()))).id, static_cast<Action>(roll(kActions)), odo, date);
+    } else if (kind < 7 && b.config.part_count < kMaxParts) {
+      add_part(b, part_preset_at(roll(static_cast<uint32_t>(part_preset_count()))).id, odo, date);
+    } else if (kind < 9 && b.config.part_count) {
+      add(b, 1 + roll(b.config.part_count), static_cast<Action>(roll(kActions)), odo, date, 0, kNoLink, kPartEvent);
+    } else if (b.event_count()) {
+      const Event e = b.event(roll(b.event_count()));
+      add(b, e.item, static_cast<Action>(e.action), odo, date, e.id, roll(2) ? kCorrects : kVoids,
+          static_cast<EventKind>(e.kind));
+    }
+  }
+}
+
+static void files() {
+  Book a, b;
+  CHECK(a.init() && b.init());
+  for (int n = 0; n < 60; ++n) {
+    a.clear();
+    fill(a, 1 + roll(300));
+    const std::vector<uint8_t> v = bytes_of(a);
+    CHECK(decode(&v[0], v.size(), &b) == kDecoded);
+    CHECK(bytes_of(b) == v && b.event_count() == a.event_count());
+    for (uint32_t i = 0; i < a.event_count(); ++i) CHECK(a.current(i) == b.current(i));
+    for (uint32_t i = 0; i < a.config.part_count; ++i) {
+      const Usage x = a.usage(a.config.parts[i]), y = b.usage(b.config.parts[i]);
+      CHECK(x.distance == y.distance && x.fitted == y.fitted && x.complete == y.complete);
+    }
+  }
+  // G15: cut short, or any bit changed.
+  a.clear();
+  fill(a, 25);
+  std::vector<uint8_t> v = bytes_of(a);
+  for (size_t n = 0; n < v.size(); ++n) CHECK(decode(&v[0], n, &b) == kCorrupt && !b.event_count());
+  for (size_t n = 0; n < v.size() * 8; ++n) {
+    v[n / 8] ^= static_cast<uint8_t>(1u << (n % 8));
+    CHECK(decode(&v[0], v.size(), &b) == kCorrupt);
+    v[n / 8] ^= static_cast<uint8_t>(1u << (n % 8));
+  }
+  // Changed with a checksum to match: decoded to a valid book or refused, never worse.
+  unsigned refused = 0;
+  for (int n = 0; n < 60000; ++n) {
+    std::vector<uint8_t> w = v;
+    for (uint32_t k = 1 + roll(3); k; --k) w[24 + roll(static_cast<uint32_t>(w.size()) - 28)] = static_cast<uint8_t>(roll(256));
+    const uint32_t crc = crc32(&w[0], w.size() - 4);
+    for (int i = 0; i < 4; ++i) w[w.size() - 4 + i] = static_cast<uint8_t>(crc >> (8 * i));
+    const Decoded d = decode(&w[0], w.size(), &b);
+    if (d == kDecoded) {
+      CHECK(b.consistent() && bytes_of(b) == w);
+      for (uint32_t i = 0; i < b.config.schedule_count; ++i) b.due(b.config.schedules[i], Date::at(20000));
+      for (uint32_t i = 0; i < b.config.part_count; ++i) b.usage(b.config.parts[i]);
+    } else {
+      ++refused;
+    }
+  }
+  CHECK(refused > 1000);
+  // A newer version's file is told from a damaged one.
+  v[8] = kSchema + 1;
+  const uint32_t crc = crc32(&v[0], v.size() - 4);
+  for (int i = 0; i < 4; ++i) v[v.size() - 4 + i] = static_cast<uint8_t>(crc >> (8 * i));
+  CHECK(decode(&v[0], v.size(), &b) == kNewer);
+  // G17: full, and what a full book weighs.
+  a.clear();
+  while (add(a, 1 + a.event_count() % 20, a.event_count() % 20 == 7 ? kServiced : kInspected,
+             Reading::at(mi(static_cast<int32_t>(a.event_count()))), Date::none()) == kApplied) {}
+  CHECK(a.event_count() == kMaxEvents);
+  CHECK(add(a, 1, kServiced, Reading::none(), Date::none()) == kBookFull);
+  CHECK(encoded_size(a) < kMaxFile / 2);
+}
+
+static void car() {
+  // G20: standing still is only a new 0, for three seconds.
+  Standstill s;
+  const char *zero = "{\"speedActual\":0}", *fast = "{\"speedActual\":12}", *none = "{\"speedActual\":-1}";
+  CHECK(s.motion(0) == kMotionUnknown);
+  s.sample(zero, 7, 1000);
+  CHECK(s.motion(1000) == kMotionUnknown);  // may be from before
+  s.sample(zero, 8, 2000);
+  CHECK(s.motion(2000) == kStandingStill && s.motion(5000) == kStandingStill && s.motion(5001) == kMotionUnknown);
+  s.sample(none, 9, 2500);
+  CHECK(s.motion(2500) == kStandingStill);
+  s.sample(zero, 9, 4000);  // the same sequence is nothing new
+  CHECK(s.motion(5001) == kMotionUnknown);
+  s.sample(fast, 10, 6000);
+  CHECK(s.motion(6000) == kMoving);
+  s.sample(NULL, 0, 6100);
+  s.sample(zero, 11, 7000);
+  CHECK(s.motion(7000) == kStandingStill);
+  s.forget();
+  s.sample(zero, 11, 7100);
+  CHECK(s.motion(7100) == kMotionUnknown);
+  static const char* const bad[] = {"", "{\"speedActual\":}", "{\"speedActual\":00}", "{\"speedActual\":65536}",
+                                    "{\"speedActual\":0", "{\"speedActual\":0} ", "{\"speedActual\":99999999999}",
+                                    "{\"speedActual\": 0}", "{\"speedDisplayed\":0}"};
+  unsigned speed;
+  for (unsigned i = 0; i < sizeof(bad) / sizeof(*bad); ++i) CHECK(!Standstill::parse(bad[i], &speed));
+
+  // G06: the clock is believed only when it fits what is known.
+  Book b;
+  CHECK(b.init());
+  CHECK(!believe_today(0, b).known && !believe_today(ymd(2020, 1, 1), b).known);
+  CHECK(!believe_today(ymd(2090, 1, 1), b).known && believe_today(ymd(2026, 12, 22), b).known);
+  CHECK(add(b, 1, kServiced, Reading::none(), Date::at(ymd(2027, 5, 1))) == kApplied);
+  CHECK(!believe_today(ymd(2027, 4, 1), b).known && believe_today(ymd(2027, 4, 30), b).known);
+}
+
+int main() {
+  dates();
+  distances();
+  due_rules();
+  due_reference();
+  history();
+  parts();
+  files();
+  car();
+  printf("core: %u checks passed\n", checks_made);
+  return 0;
+}

@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: MPL-2.0
+/* The owner's book: settings, vehicles, schedules, parts and the history.
+ *
+ * The history is append-only and is the source of truth. A correction or a
+ * void is a new event that points at the one it replaces, which stays in the
+ * book as it was written. Everything else about a job or a part (the last
+ * service, whether a part is fitted, miles on it) is worked out from the
+ * events, never stored. No I/O and no clock here: the date is passed in. */
+#ifndef GARAGE_CORE_BOOK_HPP
+#define GARAGE_CORE_BOOK_HPP
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "core/catalog.hpp"
+#include "core/date.hpp"
+#include "core/distance.hpp"
+
+namespace garage {
+
+static const uint32_t kMaxEvents = 6000;
+static const uint32_t kWarnEvents = 5500;  // the owner is told from here on
+static const unsigned kMaxProfiles = 4;
+static const unsigned kMaxSchedules = 160;
+static const unsigned kMaxParts = 400;
+static const unsigned kMaxTxnEvents = 8;
+static const unsigned kMaxMonths = 240;
+
+/* Where a value came from. Stored: never renumber. Only the owner's own
+ * confirmation exists today; an automatic reading would be another value. */
+enum Source { kFromOwner = 1 };
+
+enum EventKind { kServiceEvent = 1, kPartEvent = 2 };
+enum LinkKind { kNoLink = 0, kCorrects = 1, kVoids = 2 };
+
+struct Event {
+  uint32_t id;    // rises through the book
+  uint32_t txn;   // events saved together share it
+  uint32_t item;  // a catalog id, or a part's id
+  uint32_t link;  // the event corrected or voided; 0 without one
+  Reading odo;
+  Date date;
+  uint8_t profile;
+  uint8_t kind;
+  uint8_t action;
+  uint8_t source;
+  uint8_t link_kind;
+};
+
+struct Profile {
+  bool used;
+  Reading odo;  // the last reading the owner confirmed for this car
+  Date odo_date;
+};
+
+struct Schedule {
+  uint16_t item;  // a catalog id
+  uint8_t profile;
+  bool tracked;  // false: hidden by the owner; its history stays
+  bool favorite;
+  uint8_t resets;  // actions that restart the interval, bits of Action
+  Mm every;        // 0: no distance interval
+  uint16_t months; // 0: no calendar interval
+  bool own_lead;   // the two below instead of the settings'
+  Mm lead;
+  uint16_t lead_days;
+};
+
+enum Origin { kOriginUnset = 0, kStock = 1, kAftermarket = 2 };
+enum Position { kNoPosition = 0, kFront = 1, kRear = 2 };
+
+struct Part {
+  uint32_t id;
+  uint8_t profile;
+  uint8_t preset;
+  uint8_t origin;
+  uint8_t position;
+};
+
+enum DateFormat { kMonthFirst = 0, kDayFirst = 1, kIsoDate = 2 };
+static const unsigned kAccents = 5;
+
+struct Settings {
+  uint8_t unit;  // a Unit
+  uint8_t accent;
+  uint8_t date_format;
+  bool reminders;  // "Soon" is shown
+  Mm lead;
+  uint16_t lead_days;
+  bool setup_done;
+};
+
+struct Config {
+  uint64_t generation;  // raised by each save
+  uint32_t next_event, next_txn, next_part;
+  uint8_t active;  // a profile's index
+  Settings settings;
+  Profile profiles[kMaxProfiles];
+  uint32_t schedule_count, part_count;
+  Schedule schedules[kMaxSchedules];
+  Part parts[kMaxParts];
+};
+
+/* One save: all of it or none. */
+struct Txn {
+  struct Item {
+    uint8_t kind, action, link_kind;
+    uint32_t item;   // a catalog id or a part's id
+    uint32_t link;
+    bool new_part;   // `item` is the part this transaction adds
+    Reading odo;
+    Date date;
+  };
+  uint32_t id;
+  uint8_t profile;
+  Item items[kMaxTxnEvents];
+  unsigned count;
+  bool has_part;
+  Part part;  // its id is given when it is applied
+};
+
+enum Applied { kApplied, kAlreadyApplied, kBookFull, kRefused };
+
+/* What the schedule says about a job. In order of urgency. */
+enum Status { kOverdue, kDueNow, kSoon, kUnknown, kNotDue, kTrackOnly };
+
+struct DueInfo {
+  Status status;
+  bool partial;       // one of two thresholds could not be worked out
+  const Event* last;  // the newest job of any kind; NULL when none is recorded
+  const Event* base;  // the one the interval runs from; NULL when none
+  bool has_distance;  // due_at and left hold
+  Mm due_at, left;    // left < 0: overdue by that much
+  bool has_due_at;    // due_at holds though the mileage now is not known
+  bool has_days;
+  int32_t due_day, days_left;
+  bool has_due_day;
+};
+
+/* Distance and time a part has been fitted, over each time it was fitted. */
+struct Usage {
+  bool fitted;       // now
+  bool ever;         // a fitting is on record
+  Mm distance;       // the sum of what is known
+  bool any_distance; // `distance` counts at least one fitting
+  bool complete;     // every fitting's distance is known
+  Date since;        // the current fitting's date, or the last one's
+  Reading since_odo;
+  Date removed;
+  unsigned fittings;
+};
+
+class Book {
+ public:
+  Book();
+  ~Book();
+  /* Room for the events; false without memory. Then a new, empty book. */
+  bool init();
+  void clear();
+
+  Config config;
+
+  uint32_t event_count() const { return count_; }
+  const Event& event(uint32_t index) const { return events_[index]; }
+  /* NULL when there is none. */
+  const Event* find_event(uint32_t id) const;
+  /* Not corrected, voided, or itself a void. */
+  bool current(uint32_t index) const { return state_[index].current; }
+  bool replaced(uint32_t index, uint8_t* how) const;
+  /* The event that corrected or voided this one; NULL. */
+  const Event* replaced_by(uint32_t index) const;
+  uint32_t index_of(const Event& e) const { return static_cast<uint32_t>(&e - events_); }
+
+  Txn begin() const;  // an empty transaction for the active car
+  Applied apply(const Txn& txn);
+  /* Takes back everything after `count` events with the configuration as it
+   * was: only for a save that failed. */
+  void roll_back(const Config& before, uint32_t count);
+  /* For the codec: one stored event, in order; false when it breaks a rule. */
+  bool append_stored(const Event& e);
+  /* For the codec: the rules that need the whole book. */
+  bool consistent() const;
+
+  Schedule* schedule(uint8_t profile, uint16_t item);
+  const Schedule* schedule(uint8_t profile, uint16_t item) const;
+  /* The existing one or a new one that only tracks; NULL when full. */
+  Schedule* track(uint8_t profile, uint16_t item);
+  const Part* part(uint32_t id) const;
+  Part* part(uint32_t id);
+
+  const Event* last_service(uint8_t profile, uint16_t item, uint8_t actions) const;
+  DueInfo due(const Schedule& s, Date today) const;
+  Usage usage(const Part& p) const;
+  /* Whether voiding or correcting `e` leaves a history that makes sense. */
+  bool may_void(uint32_t index) const;
+
+  /* The active car's reading. False when `mm` is out of range. */
+  bool confirm_odometer(Mm mm, Date date);
+
+ private:
+  Book(const Book&);
+  Book& operator=(const Book&);
+  struct State {
+    uint32_t root;         // index of the event first written
+    uint32_t replaced_by;  // index + 1; 0: none
+    bool current;
+  };
+  int find_index(uint32_t id) const;
+  bool link_ok(const Event& e) const;
+  bool event_ok(const Event& e) const;
+  void push(const Event& e);
+  bool later(uint32_t a, uint32_t b) const;
+  /* The part's newest fitting or removal that counts; -1. */
+  int last_move(uint32_t part) const;
+
+  Event* events_;
+  State* state_;
+  uint32_t count_;
+};
+
+bool reading_ok(const Reading& r);
+bool date_ok(const Date& d);
+bool schedule_ok(const Schedule& s);
+bool settings_ok(const Settings& s);
+void default_settings(Settings* s);
+
+}  // namespace garage
+
+#endif
