@@ -137,7 +137,7 @@ package: $(PACKAGE_INPUT)
 	@test -f "$(NBT_MGR_DIR)/tools/package.py" || { echo "NBT_MGR_DIR=$(NBT_MGR_DIR) has no tools/package.py"; exit 1; }
 	rm -f $(PACKAGE)
 	$(PYTHON) $(NBT_MGR_DIR)/tools/package.py @release/package.args --version "$(APP_VERSION)" \
-		--sequence "$(APP_SEQ)" --platform $(PACKAGE_PLATFORM) --key "$(APP_KEY)" --output $(PACKAGE) $(PACKAGE_INPUT)
+		--sequence "$(APP_SEQ)" --platform $(PACKAGE_PLATFORM) --assets legal --key "$(APP_KEY)" --output $(PACKAGE) $(PACKAGE_INPUT)
 
 notice:
 	NBT_SDK_DIR=$(NBT_SDK_ROOT) NBT_TOOLCHAIN=$(NBT_TOOLCHAIN) $(PYTHON) tools/make_notice.py

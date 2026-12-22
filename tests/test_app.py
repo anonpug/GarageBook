@@ -430,7 +430,7 @@ class PackageTest(unittest.TestCase):
                     payload.write_bytes(bytes(elf) + struct.pack("<IIIIIIII", 4, 84, 0, 0, len(note), len(note), 4, 4) + note)
                 package = tmp / f"{platform}.nbt"
                 subprocess.run([sys.executable, "-B", str(MGR_DIR / "tools/package.py"), "@release/package.args",
-                                "--version", "0.1.0", "--sequence", "1000", "--platform", platform, "--key", str(key),
+                                "--version", "0.1.0", "--sequence", "1000", "--platform", platform, "--assets", "legal", "--key", str(key),
                                 "--output", str(package), str(payload)], cwd=ROOT, check=True, capture_output=True)
                 command = [str(verify), "--platform", platform, str(package), str(public), "garagebook", "nbt_6.5_armv7"]
                 out = subprocess.run(command, check=True, capture_output=True, text=True).stdout.splitlines()

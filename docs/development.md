@@ -61,6 +61,7 @@ A release and the catalog submission are the owner's decision. Nothing here publ
   "sdk": "f93319135e340ff1a8c87157e8248744d8872c95",
   "build": "make -j\"$(nproc)\" module BUILD_DIR=build",
   "payload": "build/nbt-garagebook.so",
+  "assets": "legal",
   "x86": true,
   "name": "GarageBook",
   "summary": "A service notebook: log jobs, set your own intervals, track fitted parts and see what is due next.",
@@ -68,5 +69,7 @@ A release and the catalog submission are the owner's decision. Nothing here publ
   "category": "tool"
 }
 ```
+
+`"assets": "legal"` puts the license notices in the package. The catalog refuses `--assets` in `release/package.args`, so `make package` gives it on the command line.
 
 `BUILD_DIR=build` matters for `"x86": true`: the catalog runs the same command with `QNX_CPU=x86` and expects the module at the same path. Leave `x86` out until the app has run on an original NBT. A catalog package has NBTFoundry's key, so it cannot update one you signed yourself, and uninstalling that one erases its book.
