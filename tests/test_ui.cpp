@@ -479,6 +479,18 @@ static void failures() {
   CHECK(c.n->book().event_count() == 1);
 }
 
+static void accent_colors() {
+  static const char* const names[] = {"Orange",      "Electric Blue", "Neon Green",
+                                      "Ultraviolet", "Race Red",      "Racing Yellow"};
+  Car c;
+  c.setup(60000);
+  c.press("Settings");
+  for (unsigned i = 0; i <= kAccents; ++i) {
+    CHECK(!strcmp(c.row("Accent color").value, names[i % kAccents]));
+    c.press("Accent color");
+  }
+}
+
 static void repair() {
   for (int choice = 0; choice < 3; ++choice) {
     Car c;
@@ -1497,6 +1509,7 @@ int main() {
   lock();
   unseen();
   failures();
+  accent_colors();
   repair();
   new_day();
   typo();

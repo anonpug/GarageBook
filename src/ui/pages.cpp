@@ -44,7 +44,8 @@ struct Later {
   }
 };
 
-const char* const kAccentNames[kAccents] = {"Orange", "Blue", "Green", "Lavender", "Rose"};
+const char* const kAccentNames[kAccents] = {"Orange",      "Electric Blue", "Neon Green",
+                                            "Ultraviolet", "Race Red",      "Racing Yellow"};
 const char* const kFormatNames[] = {"MM/DD/YYYY", "DD.MM.YYYY", "YYYY-MM-DD"};
 const char* const kOriginNames[] = {"Not set", "Stock", "Aftermarket"};
 const char* const kPositionNames[] = {"Not set", "Front", "Rear"};

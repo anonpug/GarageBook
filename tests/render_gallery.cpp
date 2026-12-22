@@ -297,6 +297,11 @@ static void all(const char* dir, int width, int height) {
   c.home();
   c.press("Settings");
   s.take(c.n, "settings");
+  for (unsigned i = 1; i <= kAccents; ++i) {  // all of them, and back to the default
+    c.press("Accent color");
+    CHECK(c.n.view().accent == i % kAccents);
+    s.take(c.n, ("settings-color-" + std::to_string(i % kAccents)).c_str());
+  }
   c.press("Vehicles");
   s.take(c.n, "cars");
   c.press("Add a vehicle");

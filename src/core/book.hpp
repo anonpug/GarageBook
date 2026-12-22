@@ -99,7 +99,7 @@ struct Part {
 };
 
 enum DateFormat { kMonthFirst = 0, kDayFirst = 1, kIsoDate = 2 };
-static const unsigned kAccents = 5;
+static const unsigned kAccents = 6;  // the book keeps the index: add at the end
 
 struct Settings {
   uint8_t unit;  // a Unit
