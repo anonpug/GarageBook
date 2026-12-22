@@ -32,6 +32,7 @@ static void fill(Book& b) {
   }
   b.config.active = 0;
   b.config.settings.setup_done = true;
+  b.config.checked = true;
   for (uint32_t i = 0; b.event_count() < kMaxEvents; ++i) {
     Txn t = b.begin();
     Txn::Item& x = t.items[0];

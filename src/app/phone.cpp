@@ -109,7 +109,8 @@ void Phone::home(Notebook& n) {
   const Profile& car = b.config.profiles[b.config.active];
   char text[121], odo[32], day[24], left[64];
   if (!car.odo.known)
-    snprintf(text, sizeof(text), "Car %u, mileage not known", b.config.active + 1u);
+    snprintf(text, sizeof(text), "Car %u, %s", b.config.active + 1u,
+             n.unchecked() ? "mileage not checked with the cluster yet" : "mileage not known");
   else
     snprintf(text, sizeof(text), "Car %u, %s, %s %s", b.config.active + 1u,
              fmt_reading(car.odo, static_cast<Unit>(set.unit), odo, sizeof(odo)),

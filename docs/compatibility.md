@@ -26,9 +26,24 @@ GarageBook has not been run in any car. This page says what it was built for and
 
 It sends nothing to the car and does not start by itself.
 
+## What has been checked in a car
+
+Nothing yet. This table is filled in from [the parked-car test](testing.md#test-in-a-parked-car).
+
+| Path | On a computer | In a car |
+| --- | --- | --- |
+| First start, and comparing the mileage | Passed | Not yet |
+| Mileage from `driving.odometer`, whole kilometres | Passed with made-up values | Not yet |
+| Lock from `driving.speedActual` and `driving.gear` | Passed with made-up values | Not yet |
+| Logging a job, saving and opening the book again | Passed | Not yet |
+| Update from 0.1.0-beta.1 | Passed with a book made by that version's code | Not yet |
+| Phone page | Passed on a computer | Not yet |
+| Package for NBT Evo | Built, and accepted by NBT Manager's verifier | Not yet |
+| Package for the original NBT (x86) | Built, and accepted by NBT Manager's verifier. NBT Manager's simulator was not run | Not yet |
+
 ## Choices and limits
 
-- **The odometer is read as whole kilometres.** NBT Manager lists `driving.odometer` without a unit. Three other projects agree on kilometres: [BMWConnectedAnalysis](https://github.com/BimmerGestalt/BMWConnectedAnalysis/blob/main/docs/cds.md), NBTFoundry's [nf-ha-bridge](https://github.com/NBTFoundry/nf-ha-bridge) and a [gauge app](https://github.com/MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2) that was checked in an EntryNav2 car. GarageBook itself has not been checked, so compare its mileage with the cluster once. In miles the two can differ by 1.
+- **The odometer is read as whole kilometres.** NBT Manager lists `driving.odometer` without a unit. Three other projects agree on kilometres: [BMWConnectedAnalysis](https://github.com/BimmerGestalt/BMWConnectedAnalysis/blob/main/docs/cds.md), NBTFoundry's [nf-ha-bridge](https://github.com/NBTFoundry/nf-ha-bridge) and a [gauge app](https://github.com/MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2) that was checked in an EntryNav2 car. GarageBook itself has not been checked, so it asks you to compare its mileage with the cluster and works nothing out from it until you say that they match. In miles the two can differ by 1.
 - **An odd value is not taken.** GarageBook uses a total only when two readings in a row agree, and ignores 0 and anything above 2,000,000 km. The car's total then replaces one entered by hand. Saved records never change.
 - **Parked means standing still and in Park.** Standing still is NBT Manager's own rule: a fresh speed of 0 within the last 3 seconds. Gear 3 is taken as Park, from the same projects. With any other gear value the app asks you to confirm once per stop that the car is parked, as in a car with a manual gearbox.
 - **The date is the head unit's clock.** It is not used when it is earlier than this version or than a date already in the book. Due dates then show as unknown.

@@ -106,10 +106,17 @@ void Notebook::car(bool park, Reading odometer) {
     }
   }
   if (!store_.writable()) odometer = Reading::none();  // the book cannot take it
-  if (odometer.known != live_.known) changed(false);
+  const bool given = odometer.known != live_.known;
+  if (given || (!book_.config.checked && odometer.mm != live_.mm)) changed(false);
   live_ = odometer;
-  Config& c = book_.config;
-  if (!live_.known || c.here == kNoCar || pending_ != kNothing) return;
+  if (given) data_changed();  // the phone tells it too
+  take_reading();
+}
+
+/* The car's word goes into the book, once the owner has checked it. */
+void Notebook::take_reading() {
+  const Config& c = book_.config;
+  if (!live_.known || !c.checked || c.here == kNoCar || pending_ != kNothing) return;
   const Profile was = c.profiles[c.here];
   if (!book_.car_odometer(live_.mm, today_)) return;
   data_changed();
@@ -121,6 +128,26 @@ void Notebook::car(bool park, Reading odometer) {
     say(kWarn, "The car says %s, you had %s", fmt_reading(live_, unit(), now, sizeof(now)),
         fmt_reading(was.odo, unit(), before, sizeof(before)));
   }
+}
+
+/* Typed from the cluster. While the car's own word waits for a check this is
+ * one: the same number confirms it, another one turns the reading off. */
+void Notebook::own_mileage(Mm mm) {
+  edit_config();
+  Config& c = book_.config;
+  if (unchecked()) {
+    const Mm apart = mm - live_.mm;
+    if (apart <= kSameMm && apart >= -kSameMm) {
+      c.checked = true;
+      say(kGood, "That is what the car says: read from it now");
+    } else {
+      char now[32];
+      c.here = kNoCar;
+      say(kWarn, "The car says %s: not read from it", fmt_reading(live_, unit(), now, sizeof(now)));
+    }
+  }
+  book_.confirm_odometer(mm, today_);
+  data_changed();
 }
 
 // --- The state behind the screen ---
@@ -438,7 +465,10 @@ void Notebook::answer(uint32_t button) {
     run(command, held_arg_);
     return;
   }
-  if (!yes) return;
+  if (!yes) {
+    if (id == kMatchesDialog) push(kMileage);  // to turn it off, or enter it
+    return;
+  }
   switch (id) {
     case kLeaveDialog:
       pop();
@@ -457,12 +487,14 @@ void Notebook::answer(uint32_t button) {
     case kLowMileageDialog: {
       Mm mm;
       if (!to_mm(static_cast<int32_t>(arg), unit(), &mm)) break;
-      edit_config();
-      book_.confirm_odometer(mm, today_);
-      data_changed();
+      own_mileage(mm);
       pop();
       break;
     }
+    case kMatchesDialog:
+      run(kMatches, 0);
+      run(kFinishSetup, 0);
+      break;
     case kSwitchDialog:
       edit_config();
       book_.config.active = static_cast<uint8_t>(arg);
@@ -821,7 +853,17 @@ void Notebook::run(Command command, uint32_t arg) {
     case kToggleFromCar:
       edit_config();
       book_.config.here = book_.config.here == car ? kNoCar : car;
+      book_.config.checked = false;  // turned on again: compared again
       data_changed();
+      changed(true);
+      break;
+    case kMatches:
+      if (!unchecked()) break;
+      edit_config();
+      book_.config.checked = true;
+      say(kGood, "The mileage is read from the car now");
+      take_reading();
+      if (top().page == kMileage) pop();
       changed(true);
       break;
     case kSwitchCar:
@@ -842,6 +884,13 @@ void Notebook::run(Command command, uint32_t arg) {
       pending_ = kReadBackup, changed(true);
       break;
     case kFinishSetup:
+      if (unchecked()) {
+        char says[32];
+        ask(kMatchesDialog, 0, "Does the mileage match?", "It matches",
+            "The car says %s. Compare it with the instrument cluster.",
+            fmt_reading(live_, unit(), says, sizeof(says)));
+        break;
+      }
       edit_config();
       set.setup_done = true;
       data_changed();
@@ -1012,9 +1061,7 @@ void Notebook::take_picker(bool known) {
           fmt_reading(Reading::at(mm), unit(), now, sizeof(now)));
       return;
     }
-    edit_config();
-    book_.confirm_odometer(mm, today_);
-    data_changed();
+    own_mileage(mm);
     pop();
   } else if (choose && choose->page == kChoose) {
     pop();
