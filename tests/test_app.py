@@ -218,6 +218,9 @@ class UserLaunchTest(unittest.TestCase):
         app.wait(r"motion: 1")
         self.turn(4)
         self.tap(PRESS)  # Done
+        if self.odometer:
+            self.turn(1)
+            self.tap(PRESS)  # it matches the cluster
         if self.gear != 3:
             self.tap(PRESS)  # it is parked
         app.wait(r"disk work took")
@@ -226,8 +229,11 @@ class UserLaunchTest(unittest.TestCase):
     def test_a_book_is_kept_between_launches(self):
         self.gear, self.odometer = 3, 139100  # in Park: nothing is asked
         app = self.start()
-        self.until(lambda: any("read from the car" in w for w in self.widgets()), "no mileage from the car")
+        app.wait(r"the car gives its mileage")
+        self.until(lambda: any("not checked with the cluster yet" in w for w in self.widgets()),
+                   f"phone: {self.widgets()}")
         self.set_up(app)
+        self.until(lambda: any("read from the car" in w for w in self.widgets()), "no mileage from the car")
         time.sleep(0.3)
         # Home: Log a job, the first item of the catalog. The date and the car's
         # own mileage are filled in, so the next stop is Review.

@@ -26,6 +26,8 @@ A damaged book is never treated as a first start. The app shows the copy from th
 
 A book written by a newer GarageBook is left alone. This version does not open it.
 
+**Going back to an older version.** The first save after an update writes the book in the new format. From then on 0.1.0-beta.1 refuses it: it says that the book is from a newer version, shows nothing and changes nothing. Install the newer version again and the book opens as you left it. There is no way to turn a new book into an old one, and uninstalling GarageBook to go back erases the book. The backup does not help here once it was made by the new version.
+
 ## Backup
 
 **Settings → Backup** keeps one copy in the same folder. It helps after a mistake, not after losing the unit: uninstalling the app or wiping or replacing the unit loses the backup together with the book. NBT Manager offers apps no way to export a file to the phone, so GarageBook has none.
@@ -34,11 +36,14 @@ A book written by a newer GarageBook is left alone. This version does not open i
 
 Little-endian numbers without padding, at most one file of about 217 KB with 6,000 records. The code is `src/core/codec.cpp`.
 
-- **Frame, the same in every version:** the magic `GBOOK\r\n\x1a`, a schema number (now 2), a zero, the file's length, a counter raised by each save, and a CRC-32 over everything before it at the end.
-- **Body:** counters and settings, which car the unit is in, 4 cars with their mileage and where it came from, schedules, parts, then the records in the order they were saved.
+- **Frame, the same in every version:** the magic `GBOOK\r\n\x1a`, a schema number (now 3), a zero, the file's length, a counter raised by each save, and a CRC-32 over everything before it at the end.
+- **Body:** counters and settings, which car the unit is in, whether its mileage was compared with the cluster, 4 cars with their mileage and where it came from, schedules, parts, then the records in the order they were saved.
 
 Distances are whole millimetres, so a reading in miles or kilometres is stored exactly and changing the unit changes no record. Dates are days since 1970. An unknown date or mileage has a flag of its own.
 
-Schema 1 had no automatic mileage. It is still read, and its mileages count as entered by you.
+Older books are still read:
+
+- **Schema 2** (0.1.0-beta.1) took the car's mileage without asking you to compare it. The records stay as they are. The mileage read from the car is dropped, and nothing is worked out from the car's mileage again until you say on the **Mileage** page that it matches the cluster. A mileage you entered stays.
+- **Schema 1** had no automatic mileage. Its mileages count as entered by you.
 
 Loading checks the frame, every value's range and every link between records. One wrong value makes the whole file count as damaged.

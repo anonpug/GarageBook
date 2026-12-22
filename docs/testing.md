@@ -6,7 +6,7 @@ Nothing here has been checked in a car. `make test` runs all of it on a computer
 | --- | --- |
 | `test_core` | Dates, distances, due rules, records and the file format, with a second, simpler calculator and seeded random cases |
 | `test_store` | Saving and loading with the disk failing or the power going at every single step |
-| `test_ui` | Whole jobs by the knob alone, the mileage from the car, the editing lock, repair, and 6 random walks through the app that are reloaded and compared |
+| `test_ui` | Whole jobs by the knob alone, a fresh install, an update from 0.1.0-beta.1, the mileage from the car, the editing lock, repair, and 6 random walks through the app that are reloaded and compared |
 | `render_gallery` | Every screen at five sizes, with no text cut |
 | `test_app.py` | The real program on a virtual display: launch, saved book, moving car, damaged book, idle load, phone page, signed packages |
 | `bench` | Times with a full book. Not a pass or fail test |
@@ -19,7 +19,7 @@ Nothing here has been checked in a car. `make test` runs all of it on a computer
 
 | ID | Scenario | State |
 | --- | --- | --- |
-| G01 | First start with no mileage or date | Done: `test_ui`, `test_core` |
+| G01 | First start with no mileage or date | Done: `test_ui`, `test_core`. The car's mileage counts for nothing until you say that it matches the cluster |
 | G02, G03 | One record per save, none on cancel, no double press | Done: `test_ui` |
 | G04 | Several jobs together, disk failure | Done: `test_core`, `test_ui` |
 | G05, G06, G07 | Due limits, month ends, leap days, one unknown limit | Done: `test_core` |
@@ -29,7 +29,7 @@ Nothing here has been checked in a car. `make test` runs all of it on a computer
 | G12 | Fit, service, remove, replace, fit again | Done: `test_core`, `test_ui` |
 | G13 | Several cars never mix | Done: `test_core`, `test_ui`. A book cannot be moved to another unit |
 | G14, G15 | Power loss, full disk, damaged or newer files | Done on a simulated disk: `test_store`. **Car** for the real one |
-| G16 | Going back to an older version | A newer book is refused and kept: `test_store`. The first format is still read: `test_core` |
+| G16 | Going back to an older version | A newer book is refused and kept: `test_store`. The older formats are still read, and a mileage nobody compared is dropped: `test_core` |
 | G17 | 5,000 records and more | Done at the limit of 6,000: `test_core`, `bench` |
 | G18 | All screen sizes | Done at five sizes. English only |
 | G19 | BACK, fast turns, presses on a screen not seen yet | Done: `test_ui`, `test_app.py`. **Car** for the feel |
@@ -50,7 +50,7 @@ Use only a car that is parked and stays parked. Write down the unit, the NBT Man
 
 1. Install the package. Note which permissions NBT Manager lists.
 2. Open GarageBook. The welcome page appears, and the footer changes to **In Park** (or **Standing still**) within a few seconds.
-3. Set the units. The mileage is filled in: compare every digit with the cluster, once in miles and once in kilometres. In miles it may differ by 1. Track two items and choose **Done**. In Park, no question whether the car is parked should come up. In Neutral with the parking brake on, it should.
+3. Set the units. The mileage is filled in: compare every digit with the cluster, once in miles and once in kilometres. In miles it may differ by 1. Choose **It matches** only if it does. Track two items and choose **Done**. In Park, no question whether the car is parked should come up. In Neutral with the parking brake on, it should.
 4. Log a job, check that the mileage is filled in, and save it. Close the app by holding BACK, and open it again. The record is there.
 5. After a normal trip, open GarageBook and compare the mileage with the cluster again.
 6. Correct the record, then void it. All three entries are in the history.

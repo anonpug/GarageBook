@@ -74,7 +74,9 @@ class Notebook {
   uint32_t data_revision() const { return data_revision_; }
   Loaded loaded() const { return loaded_; }
   /* The active car's mileage is being read from the car itself. */
-  bool live() const { return live_.known && book_.config.here == book_.config.active; }
+  bool live() const { return book_.config.checked && offered(); }
+  /* The car gives a mileage, and the owner has not compared it yet. */
+  bool unchecked() const { return !book_.config.checked && offered(); }
 
  private:
   Notebook(const Notebook&);
@@ -164,6 +166,7 @@ class Notebook {
     kToggleReminders,
     kMileageNow,
     kToggleFromCar,
+    kMatches,
     kSwitchCar,
     kAddCar,
     kMakeBackup,
@@ -184,6 +187,7 @@ class Notebook {
     kStopTrackingDialog,
     kVoidDialog,
     kLowMileageDialog,
+    kMatchesDialog,
     kSwitchDialog,
     kAddCarDialog,
     kRestoreDialog,
@@ -234,6 +238,9 @@ class Notebook {
   void changed(bool new_page);
   void data_changed();
   void saved_mileage();
+  bool offered() const { return live_.known && book_.config.here == book_.config.active; }
+  void take_reading();
+  void own_mileage(Mm mm);
   void say(uint8_t tone, const char* format, ...) __attribute__((format(printf, 3, 4)));
   void ask(DialogId id, uint32_t arg, const char* title, const char* yes, const char* format, ...)
       __attribute__((format(printf, 6, 7)));

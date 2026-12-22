@@ -84,30 +84,6 @@ Fonts fonts_for(const Fit& fit, const Fonts& given) {
   return out;
 }
 
-/* The three stripes, painted in one call. */
-const Box kLogo = {36, 14, 56, 24};
-void paint_logo(lv_event_t* e) {
-  lv_obj_t* obj = lv_event_get_current_target_obj(e);
-  lv_display_t* display = lv_obj_get_display(obj);
-  const Fit fit(lv_display_get_horizontal_resolution(display),
-                lv_display_get_vertical_resolution(display));
-  lv_area_t area;
-  lv_obj_get_coords(obj, &area);
-  lv_draw_fill_dsc_t fill;
-  lv_draw_fill_dsc_init(&fill);
-  fill.base.obj = obj;
-  static const uint32_t kStripes[] = {0x63b8ed, 0x18539a, 0xed3638};
-  for (int i = 0; i < 3; ++i) {
-    fill.color = lv_color_hex(kStripes[i]);
-    for (int r = 0; r < 24; r += 2) {
-      const double x = 13 + 15 * i - r / 2;
-      const lv_area_t a = {area.x1 + fit.px(x), area.y1 + fit.px(r), area.x1 + fit.px(x + 11) - 1,
-                           area.y1 + fit.px(r + 2) - 1};
-      if (a.x2 >= a.x1 && a.y2 >= a.y1) lv_draw_fill(lv_event_get_layer(e), &fill, &a);
-    }
-  }
-}
-
 /* The small drawings, on a field of 28 x 28 units. */
 class Pen {
  public:
@@ -202,6 +178,36 @@ void paint_icon(lv_event_t* e) {
       pen.line(10, 10, 18, 10), pen.line(10, 15, 18, 15), pen.line(10, 20, 15, 20);
       break;
   }
+}
+
+/* GarageBook's own mark, the one of release/icon.png: a service book with a
+ * wrench on its cover, on the orange tile. */
+const Box kLogo = {36, 9, 34, 34};
+void paint_logo(lv_event_t* e) {
+  lv_obj_t* obj = lv_event_get_current_target_obj(e);
+  lv_layer_t* layer = lv_event_get_layer(e);
+  lv_area_t area;
+  lv_obj_get_coords(obj, &area);
+  const double unit = (area.x2 - area.x1 + 1) / 28.0;
+  const lv_color_t orange = lv_color_hex(0xe05a13);
+  lv_draw_fill_dsc_t fill;
+  lv_draw_fill_dsc_init(&fill);
+  fill.base.obj = obj;
+  fill.color = orange;
+  fill.radius = static_cast<int32_t>(5.6 * unit + 0.5);
+  lv_draw_fill(layer, &fill, &area);
+  const lv_area_t book = {area.x1 + static_cast<int>(6.5 * unit + 0.5),
+                          area.y1 + static_cast<int>(4 * unit + 0.5),
+                          area.x1 + static_cast<int>(21.5 * unit + 0.5) - 1,
+                          area.y1 + static_cast<int>(24 * unit + 0.5) - 1};
+  fill.color = lv_color_hex(kWhite);
+  fill.radius = static_cast<int32_t>(1.5 * unit + 0.5);
+  lv_draw_fill(layer, &fill, &book);
+  Pen pen(layer, obj, area, orange);
+  pen.line(9.4, 4.6, 9.4, 23.4, 1);  // the spine
+  pen.line(13.2, 17.4, 16.6, 12, 2);
+  pen.arc(12.8, 18, 2.2, 1.6);
+  pen.arc(17.2, 10.6, 3, 1.9, 350, 250);  // the jaw, open to the upper right
 }
 
 class Canvas {
@@ -354,7 +360,7 @@ void draw_odometer(Canvas& c, const View& v, uint32_t accent) {
 void draw_home(Canvas& c, const View& v, uint32_t accent) {
   const Fonts& f = c.fonts;
   c.logo();
-  c.text(100, 27, 260, v.title, kWhite, f.item, kLeft);
+  c.text(82, 27, 278, v.title, kWhite, f.item, kLeft);
   c.text(370, 27, 874, v.status, tone_color(v.status_tone, accent, kWhite), f.line, kRight);
   c.box(36, 51, 128, 2, accent, 0);
   c.box(164, 51, 1080, 2, kStroke, 0);
@@ -402,7 +408,7 @@ void draw_frame(Canvas& c, const View& v, uint32_t accent) {
   c.box(36, 53, 1208, 2, kStroke, 0);
   if (v.section < 0) {
     c.logo();
-    c.text(100, 27, 500, "GarageBook", kWhite, f.item, kLeft);
+    c.text(82, 27, 518, "GarageBook", kWhite, f.item, kLeft);
     c.box(36, 53, 128, 2, accent, 0);
   }
   for (unsigned i = 0; i < kTabs && v.section >= 0; ++i) {

@@ -9,7 +9,7 @@ namespace {
 const uint8_t kMagic[8] = {'G', 'B', 'O', 'O', 'K', '\r', '\n', 0x1a};
 /* Magic, schema, a zero word, the file's length, the generation. */
 const size_t kHeader = 8 + 2 + 2 + 4 + 8;
-const size_t kFixed = 4 * 3 + 2 + (1 + 1 + 1 + 1 + 8 + 2 + 1);
+const size_t kFixed = 4 * 3 + 3 + (1 + 1 + 1 + 1 + 8 + 2 + 1);
 const size_t kProfileBytes = 1 + 9 + 5 + 1;
 const size_t kScheduleBytes = 2 + 1 + 1 + 1 + 8 + 2 + 8 + 2;
 const size_t kPartBytes = 4 + 1 + 1 + 1 + 1;
@@ -71,7 +71,8 @@ struct Reader {
   }
 };
 
-/* Schema 1 knew only mileages entered by hand. */
+/* Schema 1 knew only mileages entered by hand. Schema 2 took the car's without
+ * the owner's check: such a mileage is dropped, the car gives it again. */
 bool body(Reader& r, uint16_t schema, Book* book) {
   Config& c = book->config;
   c.next_event = r.u32();
@@ -79,6 +80,7 @@ bool body(Reader& r, uint16_t schema, Book* book) {
   c.next_part = r.u32();
   c.active = r.u8();
   if (schema >= 2) c.here = r.u8();
+  if (schema >= 3) c.checked = r.flag();
   Settings& s = c.settings;
   s.unit = r.u8();
   s.accent = r.u8();
@@ -94,6 +96,11 @@ bool body(Reader& r, uint16_t schema, Book* book) {
     p.odo = r.reading();
     p.odo_date = r.date();
     if (schema >= 2) p.odo_source = r.u8();
+    if (schema == 2 && p.odo_source == kFromCar) {
+      p.odo = Reading::none();
+      p.odo_date = Date::none();
+      p.odo_source = kFromOwner;
+    }
   }
   const uint32_t schedules = r.u32();
   if (!r.ok || schedules > kMaxSchedules) return false;
@@ -180,6 +187,7 @@ size_t encode(const Book& book, uint8_t* out, size_t room) {
   w.u32(c.next_part);
   w.u8(c.active);
   w.u8(c.here);
+  w.u8(c.checked);
   w.u8(c.settings.unit);
   w.u8(c.settings.accent);
   w.u8(c.settings.date_format);

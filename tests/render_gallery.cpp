@@ -152,6 +152,7 @@ static void fill(Files& files) {
   CHECK(b.init() && store.load(&b) == kFirstRun);
   const Civil when = {2026, 12, 19};
   b.config.settings.setup_done = true;
+  b.config.checked = true;
   add(b, kServiceEvent, 1, kServiced, 77600, 2026, 2, 14);
   add(b, kServiceEvent, 2, kReplaced, 77600, 2026, 2, 14);
   add(b, kServiceEvent, 8, kServiced, 71200, 2025, 6, 30);
@@ -193,6 +194,19 @@ static void all(const char* dir, int width, int height) {
     c.quiet();
     s.take(c.n, "items");
     c.key(kBackKey);
+    c.odometer = Reading::at(139100 * kMmPerKm);
+    c.quiet();
+    s.take(c.n, "setup-compare");
+    c.press("Mileage");
+    s.take(c.n, "mileage-compare");
+    c.key(kBackKey);
+    c.press("Done");
+    s.take(c.n, "ask-compare");
+    c.key(kPress);
+    c.press("Read from the car");  // by hand: the next pictures have no mileage
+    c.key(kBackKey);
+    c.odometer = Reading::none();
+    c.quiet();
     c.press("Done");
     c.quiet();
     s.take(c.n, "home-new");
@@ -217,7 +231,7 @@ static void all(const char* dir, int width, int height) {
   s.take(c.n, "mileage-by-hand");
   c.press("Read from the car");
   c.quiet();
-  c.key(kBackKey);
+  c.press("It matches the cluster");
   c.motion = kMoving;
   c.pass();
   s.take(c.n, "home-moving");
@@ -307,6 +321,7 @@ static void all(const char* dir, int width, int height) {
   c.disk.files.clear();
   CHECK(store.load(&b) == kFirstRun);
   b.config.settings.setup_done = true;
+  b.config.checked = true;
   b.config.settings.unit = kKilometres;
   for (size_t i = 0; i < catalog_count(); ++i) {
     add(b, kServiceEvent, catalog_at(i).id, catalog_at(i).first, 1100000, 2022, 12, 30);

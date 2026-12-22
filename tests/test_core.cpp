@@ -390,12 +390,30 @@ static void files() {
     }
   }
   CHECK(refused > 1000);
+  // A book of schema 2, as 0.1.0-beta.1 left it: a mileage of the car's own is
+  // dropped until the owner has checked it, one the owner entered stays.
+  for (int from_car = 0; from_car < 2; ++from_car) {
+    CHECK(decode(&v[0], v.size(), &a) == kDecoded && !a.config.checked);
+    Profile& p = a.config.profiles[0];
+    p.odo = Reading::at(mi(60000)), p.odo_date = Date::at(ymd(2026, 12, 22));
+    p.odo_source = static_cast<uint8_t>(from_car ? kFromCar : kFromOwner);
+    std::vector<uint8_t> old = bytes_of(a);
+    old.erase(old.begin() + 38);
+    old[8] = 2;
+    for (int i = 0; i < 4; ++i) old[12 + i] = static_cast<uint8_t>(old.size() >> (8 * i));
+    const uint32_t sum = crc32(&old[0], old.size() - 4);
+    for (int i = 0; i < 4; ++i) old[old.size() - 4 + i] = static_cast<uint8_t>(sum >> (8 * i));
+    CHECK(decode(&old[0], old.size(), &b) == kDecoded && !b.config.checked && b.config.here == 0);
+    CHECK(b.config.profiles[0].odo.known == !from_car && b.event_count() == a.event_count());
+    CHECK(b.config.profiles[0].odo_source == kFromOwner);
+    CHECK(!b.car_odometer(96561 * kMmPerKm, Date::none()));
+  }
   // A book of schema 1: the mileage was the owner's, and now comes from the car.
   {
     std::vector<uint8_t> old = v;
     CHECK(decode(&v[0], v.size(), &a) == kDecoded && a.config.here == 0);
-    for (unsigned p = kMaxProfiles; p-- > 0;) old.erase(old.begin() + 54 + 16 * p + 15);
-    old.erase(old.begin() + 37);
+    for (unsigned p = kMaxProfiles; p-- > 0;) old.erase(old.begin() + 55 + 16 * p + 15);
+    old.erase(old.begin() + 37, old.begin() + 39);
     old[8] = 1;
     for (int i = 0; i < 4; ++i) old[12 + i] = static_cast<uint8_t>(old.size() >> (8 * i));
     const uint32_t sum = crc32(&old[0], old.size() - 4);
@@ -489,6 +507,8 @@ static void car() {
   Book m;
   const Date now = Date::at(ymd(2026, 12, 22));
   CHECK(m.init() && m.confirm_odometer(mi(60000), Date::none()));
+  CHECK(!m.car_odometer(96560 * kMmPerKm, now));  // not before the owner has checked it
+  m.config.checked = true;
   CHECK(m.car_odometer(96560 * kMmPerKm, now));  // the same kilometre: the owner's mile stays
   CHECK(m.config.profiles[0].odo.mm == mi(60000) && m.config.profiles[0].odo_source == kFromCar &&
         !m.car_odometer(96560 * kMmPerKm, now));

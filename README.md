@@ -58,7 +58,7 @@ Neither has been tried in a car. See [compatibility](docs/compatibility.md) for 
 
 ## Use
 
-1. On the first start, choose the units and date format, and pick the items to track. The mileage comes from the car. Compare it with the instrument cluster once.
+1. On the first start, choose the units and date format, and pick the items to track. The mileage comes from the car. Compare it with the instrument cluster and say that it matches: until then nothing is worked out from it.
 2. Open an item in **Schedule** to set how often it is due, by distance, by months, or both. Take the numbers from your owner's manual or your own plan. GarageBook suggests none.
 3. After a job, choose **Log a job** and pick what was done. Today's date and the car's mileage are filled in. Change them if the job was done earlier, then press **Save** on the review. Jobs done together can be saved in one go.
 4. If your car gives no mileage, choose the odometer on the dashboard and enter it by hand. You can also turn the automatic reading off there.

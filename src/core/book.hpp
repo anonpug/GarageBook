@@ -99,6 +99,7 @@ struct Config {
   uint32_t next_event, next_txn, next_part;
   uint8_t active;  // a profile's index
   uint8_t here;    // the one this head unit is in, whose mileage it reads; kNoCar: by hand
+  bool checked;    // the owner compared what the car says with the instrument cluster
   Settings settings;
   Profile profiles[kMaxProfiles];
   uint32_t schedule_count, part_count;

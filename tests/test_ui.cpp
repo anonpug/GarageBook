@@ -4,7 +4,9 @@
 #include <string.h>
 
 #include "app/standstill.hpp"
+#include "beta1_book.hpp"
 #include "check.hpp"
+#include "core/codec.hpp"
 #include "fake_disk.hpp"
 #include "ui/format.hpp"
 #include "ui/notebook.hpp"
@@ -177,6 +179,7 @@ struct Car {
     key(kBackKey);
     CHECK(!strcmp(row("Items to track").value, "3 chosen"));
     press("Done");
+    if (v().dialog.shown && !strcmp(v().dialog.title, "Does the mileage match?")) yes();
     CHECK(v().layout == kHomeLayout);
   }
 };
@@ -664,6 +667,90 @@ static void sections() {
   c.at("GarageBook");
 }
 
+/* What the car says counts for nothing until the owner has compared it. */
+static void compared_first() {
+  const int32_t kKm = 139100;  // 86,433 mi
+  // A fresh install: shown to compare, and nothing worked out from it.
+  for (int way = 0; way < 4; ++way) {
+    Car c;
+    c.km = kKm;
+    c.pass();
+    c.at("Welcome to GarageBook");
+    CHECK(c.n->unchecked() && !c.n->live());
+    CHECK(!strcmp(c.row("Mileage").value, "86,433 mi"));
+    CHECK(!c.n->book().config.profiles[0].odo.known);
+    c.press("Done");
+    CHECK(strstr(c.v().dialog.text, "The car says 86,433 mi"));
+    if (way == 0) {
+      c.yes();
+      CHECK(c.v().layout == kHomeLayout && c.n->live());
+      CHECK(c.n->book().config.profiles[0].odo.mm == kKm * kMmPerKm);
+      c.boot();
+      c.pass();
+      CHECK(c.n->live() && c.n->book().config.checked);
+      continue;
+    }
+    c.key(kPress);  // no: to the page where it can be put right
+    c.at("Mileage");
+    CHECK(!c.n->book().config.settings.setup_done && !c.n->book().config.checked);
+    if (way == 1) {
+      c.press("Read from the car");
+      CHECK(c.n->book().config.here == kNoCar && !c.n->unchecked());
+    } else {
+      c.press("Enter it by hand");
+      c.number(way == 2 ? 86432 : 139100);
+      CHECK(c.n->live() == (way == 2));
+      CHECK(c.n->book().config.here == (way == 2 ? 0 : static_cast<int>(kNoCar)));
+      CHECK(strstr(c.v().toast, way == 2 ? "read from it now" : "not read from it"));
+      CHECK(way == 2 || c.n->book().config.profiles[0].odo.mm == 139100 * kMmPerMile);
+    }
+  }
+  // An update from a version that never asked: asked for on the dashboard.
+  Car c;
+  c.setup(60000);
+  c.km = kKm;
+  c.pass();
+  CHECK(!strcmp(c.v().home.odo_line, "Press to check it"));
+  CHECK(c.n->book().config.profiles[0].odo.mm == 60000 * kMmPerMile);
+  c.press("Odometer");
+  CHECK(!strcmp(c.v().card.big, "86,433 mi"));
+  c.press("It matches the cluster");
+  CHECK(c.v().layout == kHomeLayout && c.n->live() && !strcmp(c.v().home.digits, "86433"));
+  // Turned off and on again: compared again.
+  c.press("Odometer");
+  c.press("Read from the car");
+  c.press("Read from the car");
+  CHECK(c.n->unchecked() && !c.n->live());
+}
+
+/* An update over 0.1.0-beta.1: its records stay, its unchecked mileage goes. */
+static void update_from_beta() {
+  Car c;
+  c.disk.files.clear();
+  c.disk.files["garagebook.dat"] =
+      std::vector<uint8_t>(kBeta1Book, kBeta1Book + sizeof(kBeta1Book));
+  c.km = 0;
+  c.boot();
+  CHECK(c.n->loaded() == kLoadedBook && c.v().layout == kHomeLayout);
+  CHECK(c.n->book().event_count() == 1 && c.n->book().config.schedule_count == 1);
+  CHECK(!c.v().odo[0] && !c.v().home.digits[0]);
+  CHECK(!strstr(c.v().home.jobs[0].left, " mi"));  // the months still count, no distance does
+  c.km = 139100;
+  c.pass();
+  CHECK(c.n->unchecked() && !c.v().odo[0]);
+  CHECK(!strstr(c.v().home.jobs[0].left, " mi"));
+  c.boot();
+  c.pass();
+  CHECK(c.n->unchecked());  // still, after a restart
+  c.press("Odometer");
+  c.press("It matches the cluster");
+  CHECK(!strcmp(c.v().odo, "86,433 mi") && strstr(c.v().home.jobs[0].left, "1,066 mi"));
+  c.boot();
+  c.pass();
+  CHECK(c.n->live() && c.n->book().event_count() == 1);
+  CHECK(c.disk.files["garagebook.dat"][8] == kSchema);
+}
+
 /* The mileage comes from the car. */
 static void automatic() {
   Car c;
@@ -738,6 +825,8 @@ static void automatic() {
   c.number(86500);
   CHECK(!c.n->live() && !strcmp(c.v().odo, "86,500 mi"));
   c.press("Read from the car");
+  CHECK(!c.n->live());
+  c.press("It matches the cluster");
   CHECK(c.n->live() && !strcmp(c.v().odo, "86,477 mi"));
   // A clock that was ahead for a while does no lasting harm.
   c.today = day(2031, 1, 1);
@@ -885,6 +974,8 @@ int main() {
   backup_on_the_move();
   cars();
   sections();
+  compared_first();
+  update_from_beta();
   automatic();
   in_park();
   walk();

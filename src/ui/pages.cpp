@@ -407,8 +407,10 @@ void Notebook::build_home() {
     PUT(v.status, "%s", told ? "Nothing due" : "Log jobs and set intervals to see what is due");
   v.status_tone = due ? kBad : soon ? kWarn : kMuted;
 
-  if (car.odo.known) {
-    PUT(v.home.digits, "%d", static_cast<int>(to_units(car.odo.mm, unit())));
+  if (car.odo.known) PUT(v.home.digits, "%d", static_cast<int>(to_units(car.odo.mm, unit())));
+  if (unchecked()) {
+    PUT(v.home.odo_line, "%s", motion_ == kMoving ? "Not checked yet" : "Press to check it");
+  } else if (car.odo.known) {
     char day[24];
     date_text(car.odo_date, day, sizeof(day));
     if (live())
@@ -631,11 +633,13 @@ void Notebook::page_setup(Rows& r) {
       "Your own service notebook. The mileage comes from the car, the jobs and intervals from "
       "you.");
   PUT(v.note2, "%s",
-      live() ? "Compare the mileage with the cluster once."
-             : "If the car gives no mileage, enter it by hand.");
+      live()        ? "The mileage is read from the car."
+      : unchecked() ? "Compare the mileage with the cluster once."
+                    : "If the car gives no mileage, enter it by hand.");
   PUT(r.add(kCycleUnit, 0, "Units").value, "%s", set.unit == kMiles ? "Miles" : "Kilometres");
   PUT(r.add(kCycleDateFormat, 0, "Date format").value, "%s", kFormatNames[set.date_format]);
-  fmt_reading(car.odo, unit(), r.add(kGo, kMileage, "Mileage").value, sizeof(ViewRow().value));
+  fmt_reading(unchecked() ? live_ : car.odo, unit(), r.add(kGo, kMileage, "Mileage").value,
+              sizeof(ViewRow().value));
   PUT(r.add(kGoItems, 0, "Items to track").value, "%u chosen", tracked);
   r.add(kFinishSetup, 0, "Done").action = true;
 }
@@ -1177,17 +1181,23 @@ void Notebook::page_mileage(Rows& r) {
   c.icon = kGeneralIcon;
   c.used = -1;
   PUT(c.title, "Car %u", book_.config.active + 1u);
-  PUT(c.big, "%s", car.odo.known ? fmt_reading(car.odo, unit(), text, sizeof(text)) : "Not known");
-  if (car.odo.known) {
+  const Reading shown = unchecked() ? live_ : car.odo;
+  PUT(c.big, "%s", shown.known ? fmt_reading(shown, unit(), text, sizeof(text)) : "Not known");
+  if (unchecked()) {
+    card_line("Status", "Not checked yet");
+  } else if (car.odo.known) {
     card_line("Read by", "%s", car.odo_source == kFromCar ? "The car" : "You");
     card_line("On", "%s", date_text(car.odo_date, text, sizeof(text)));
   }
   if (live())
-    PUT(c.text, "Compare it with the cluster once. In miles it can differ by 1.");
+    PUT(c.text, "Compared with the cluster. In miles it can differ by 1.");
+  else if (unchecked())
+    PUT(c.text, "Compare it with the cluster. It is not used until you say that it matches.");
   else if (automatic)
     PUT(c.text, "The car has not given a mileage yet. Until it does, enter it by hand.");
   else
     PUT(c.text, "By hand from now on. Turn on Read from the car if this is the car you sit in.");
+  if (unchecked()) r.add(kMatches, 0, "It matches the cluster").action = true;
   PUT(r.add(kToggleFromCar, 0, "Read from the car").value, "%s", automatic ? "On" : "Off");
   PUT(r.add(kMileageNow, 0, "Enter it by hand", !live()).value, "%s", live() ? "Not needed" : "");
 }

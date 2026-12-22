@@ -475,7 +475,7 @@ bool Book::confirm_odometer(Mm mm, Date date) {
 
 bool Book::car_odometer(Mm mm, Date today) {
   Reading r = Reading::at(mm);
-  if (config.here == kNoCar || !reading_ok(r)) return false;
+  if (config.here == kNoCar || !config.checked || !reading_ok(r)) return false;
   Profile& p = config.profiles[config.here];
   // The same kilometre typed in miles is a little further on: that stays.
   if (p.odo.known && p.odo.mm > mm && p.odo.mm - mm <= kSameMm) r = p.odo;
