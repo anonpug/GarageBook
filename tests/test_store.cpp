@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 /* Saves with the power cut, the disk full or a file damaged at every step
  * (plan G14, G15, G16, G25), on a pretend disk and then on a real folder. */
+#include <stdio.h>
 #include <string.h>
 #include <string>
 #include <sys/stat.h>
@@ -148,13 +149,35 @@ static void real_folder() {
   CHECK(stat((base + "/garagebook-new.dat").c_str(), &st) != 0);
   CHECK(!truncate((base + "/garagebook.dat").c_str(), 30));
   CHECK(stored(d, kUsePrevious) == 2);
+  // The save is on the disk, but its new name may not be: said so.
+  {
+    Store s(d);
+    CHECK(s.load(&b) == kUsePrevious);
+    s.accept();
+    CHECK(s.save(&b) == kSaved);
+    struct Gone : DataDir {
+      std::string folder;
+      DiskResult rename(const char* from, const char* to) {
+        const DiskResult r = DataDir::rename(from, to);
+        if (!strcmp(to, "garagebook.dat")) ::rename(folder.c_str(), (folder + "-away").c_str());
+        return r;
+      }
+    } gone;
+    gone.folder = dir;
+    CHECK(gone.open(dir));
+    Store t(gone);
+    CHECK(t.load(&b) == kLoadedBook && t.save(&b) == kNotConfirmed);
+    CHECK(!::rename((gone.folder + "-away").c_str(), dir));
+    CHECK(stored(d, kLoadedBook) == 2);
+  }
   // A folder in the file's place is not a first run.
   CHECK(!unlink((base + "/garagebook.dat").c_str()) &&
         !mkdir((base + "/garagebook.dat").c_str(), 0700));
   stored(d, kUnreadable);
   CHECK(!rmdir((base + "/garagebook.dat").c_str()));
-  static const char* const names[] = {"garagebook-previous.dat", "garagebook-backup.dat"};
-  for (unsigned i = 0; i < 2; ++i) CHECK(d.remove(names[i]) == kDiskOk);
+  static const char* const names[] = {"garagebook-previous.dat", "garagebook-backup.dat",
+                                      "garagebook-damaged-1.dat"};
+  for (unsigned i = 0; i < 3; ++i) CHECK(d.remove(names[i]) == kDiskOk);
   CHECK(!rmdir(dir));
 }
 

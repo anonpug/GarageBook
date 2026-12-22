@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "app/phone.hpp"
 
+#include <algorithm>
 #include <stdio.h>
 #include <string.h>
 
@@ -44,11 +45,14 @@ Phone::Phone()
       first_(0),
       changed_(true),
       written_(false),
+      failed_(0),
+      minute_(-1),
+      car_(0),
       revision_(0),
       motion_(kMotionUnknown),
       at_(0) {}
 
-bool Phone::update(Notebook& book, uint64_t now) {
+bool Phone::update(Notebook& book, uint64_t now, int32_t clock_minute) {
   if (!page_.available()) return true;
   for (nbt::app::Companion::Event e; page_.next(&e);) {
     unsigned first;
@@ -63,11 +67,18 @@ bool Phone::update(Notebook& book, uint64_t now) {
       changed_ = true;
     }
   }
-  if (book.data_revision() != revision_ || (view_ == kStatus && book.motion() != motion_))
+  if (book.book().config.active != car_) {  // another car's lists
+    car_ = book.book().config.active;
+    first_ = 0;
     changed_ = true;
-  if (!changed_ || (written_ && now - at_ < 1000)) return true;
-  changed_ = false;
+  }
+  if (clock_minute != minute_ || book.data_revision() != revision_ ||
+      (view_ == kStatus && book.motion() != motion_))
+    changed_ = true;
+  // After refusals in a row less often: every 1, 2, 4... up to 32 seconds.
+  if (!changed_ || (written_ && now - at_ < (uint64_t(1000) << std::min(failed_, 5u)))) return true;
   written_ = true;
+  minute_ = clock_minute;
   at_ = now;
   revision_ = book.data_revision();
   motion_ = book.motion();
@@ -75,7 +86,9 @@ bool Phone::update(Notebook& book, uint64_t now) {
     first_ = 0;
     build(book);
   }
-  return page_.publish();
+  changed_ = !page_.publish();
+  failed_ = changed_ ? failed_ + 1 : 0;
+  return !changed_;
 }
 
 bool Phone::build(Notebook& book) {
@@ -85,6 +98,7 @@ bool Phone::build(Notebook& book) {
     page_.text("The book needs attention: open GarageBook in the car.");
     return true;
   }
+  as_of(book);
   page_.choice("view", "Show", kNames[view_], kNames, kViews);
   switch (view_) {
     case kSchedule:
@@ -103,20 +117,44 @@ bool Phone::build(Notebook& book) {
   return true;
 }
 
+/* On every page: whose book this is, and of when. The phone keeps the last page
+ * when GarageBook stands behind iDrive or has ended. */
+void Phone::as_of(const Notebook& n) {
+  const Config& c = n.book().config;
+  char text[121], day[24], at[40];
+  at[0] = 0;
+  if (n.today().known && minute_ >= 0) {
+    const int hour = minute_ / 60, minute = minute_ % 60;
+    fmt_date(n.today(), c.settings.date_format, day, sizeof(day));
+    if (c.settings.date_format == kMonthFirst)
+      snprintf(at, sizeof(at), ", as of %s %d:%02d %s", day, (hour + 11) % 12 + 1, minute,
+               hour < 12 ? "AM" : "PM");
+    else
+      snprintf(at, sizeof(at), ", as of %s %02d:%02d", day, hour, minute);
+  }
+  snprintf(text, sizeof(text), "Car %u%s", c.active + 1u,
+           at[0] ? at : ", as of the last time GarageBook was open");
+  page_.text(text);
+  if (n.loaded() == kUsePrevious)
+    page_.text(
+        "The book is damaged. This is the copy from before the last save: repair it in the car.");
+}
+
 void Phone::home(Notebook& n) {
   const Book& b = n.book();
   const Settings& set = b.config.settings;
   const Profile& car = b.config.profiles[b.config.active];
   char text[121], odo[32], day[24], left[64];
   if (!car.odo.known)
-    snprintf(text, sizeof(text), "Car %u, %s", b.config.active + 1u,
-             n.unchecked() ? "mileage not checked with the cluster yet" : "mileage not known");
+    snprintf(text, sizeof(text), "Mileage %s",
+             n.unchecked() ? "not checked with the cluster yet" : "not known");
   else
-    snprintf(text, sizeof(text), "Car %u, %s, %s %s", b.config.active + 1u,
+    snprintf(text, sizeof(text), "%s, %s %s%s",
              fmt_reading(car.odo, static_cast<Unit>(set.unit), odo, sizeof(odo)),
              car.odo_source == kFromCar ? "read from the car" : "entered",
              car.odo_date.known ? fmt_date(car.odo_date, set.date_format, day, sizeof(day))
-                                : "on an unknown date");
+                                : "on an unknown date",
+             n.unchecked() ? ". The car says something else: check it" : "");
   page_.text(text);
   unsigned counts[3] = {0, 0, 0}, shown = 0;
   for (size_t i = 0; i < n.due_count(); ++i) {
@@ -174,8 +212,12 @@ bool Phone::parts(const Book& b) {
     if (!text) continue;
     const Usage u = b.usage(p);
     char name[64], use[48], day[24];
+    if (!u.ever) {  // its fitting was voided
+      snprintf(text, sizeof(w.texts[0]), "%s: %s", fmt_part(p, name, sizeof(name)), fit_name(u));
+      continue;
+    }
     snprintf(text, sizeof(w.texts[0]), "%s: %s, installed %s, use %s",
-             fmt_part(p, name, sizeof(name)), u.fitted ? "fitted" : "removed",
+             fmt_part(p, name, sizeof(name)), fit_name(u),
              fmt_date(u.since, b.config.settings.date_format, day, sizeof(day)),
              fmt_usage(u, unit, use, sizeof(use)));
   }
@@ -218,8 +260,7 @@ void Phone::status(Notebook& n) {
   snprintf(text, sizeof(text), "%u of %u records", static_cast<unsigned>(n.book().event_count()),
            static_cast<unsigned>(kMaxEvents));
   page_.text(text);
-  page_.text(n.loaded() == kUsePrevious ? "The book needs attention: open GarageBook in the car."
-             : n.motion() == kMoving    ? "The car is moving: the car shows the summary only."
+  page_.text(n.motion() == kMoving          ? "The car is moving: the car shows the summary only."
              : n.motion() == kStandingStill ? "The car is standing still."
                                             : "No speed from the car.");
   const Settings& set = n.book().config.settings;
@@ -232,7 +273,7 @@ void Phone::status(Notebook& n) {
     snprintf(text, sizeof(text), "Soon before due is off.");
   page_.text(text);
   page_.text("This page only shows the book. Changes are made in the parked car.");
-  page_.text("It is up to date while GarageBook is open in the car.");
+  page_.text("It is kept up to date while GarageBook is open in the car.");
 }
 
 }  // namespace garage

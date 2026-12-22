@@ -77,7 +77,8 @@ int16_t used_share(const Schedule& s, const DueInfo& d) {
   double used = -1;
   if (d.has_distance && s.every)
     used = 1 - static_cast<double>(d.left) / static_cast<double>(s.every);
-  if (d.has_days && s.months) used = std::max(used, 1 - d.days_left / (s.months * 30.4375));
+  if (d.has_days && s.months)
+    used = std::max(used, 1 - static_cast<double>(d.days_left) / (d.due_day - d.base->date.day));
   if (used < 0) return static_cast<int16_t>(d.has_distance || d.has_days ? 0 : -1);
   return static_cast<int16_t>(std::min(used, 1.0) * 1000 + 0.5);
 }
@@ -179,7 +180,7 @@ void Notebook::build() {
   else if (motion_ == kMotionUnknown)
     PUT(where, "No car speed: read only");
   else
-    PUT(where, "%s", park_ ? "In Park" : "Standing still");
+    PUT(where, "%s", gear_ == kInPark ? "In Park" : "Standing still");
   PUT(v.footer, "Car %u  |  %s", book_.config.active + 1u, where);
   PUT(v.keys, "%s",
       on_section() ? "Tilt: next page  |  BACK: dashboard" : "Turn to choose  |  Press  |  BACK");
@@ -287,6 +288,10 @@ void Notebook::card_item(uint16_t item, const DueInfo* due) {
       fmt_due(d, set, c.text, sizeof(c.text));
       c.text_tone = kMuted;
     }
+    if (d.unsure) {
+      PUT(c.text, "A record without a date or mileage may be newer. Correct it in History.");
+      c.text_tone = kMuted;
+    }
   }
   if (last) {
     card_line("Last done", "%s", date_text(last->date, text, sizeof(text)));
@@ -311,7 +316,10 @@ void Notebook::card_part(const Part& p, const Usage& u) {
     if (!u.fitted) card_line("Removed", "%s", date_text(u.removed, text, sizeof(text)));
   }
   if (p.origin) card_line("Kind", "%s", kOriginNames[p.origin]);
-  if (u.fitted && !u.complete) PUT(c.text, "A mileage is missing, so the total is not certain.");
+  if (u.clash)
+    PUT(c.text, "A record lies before the one it follows, so the total is not certain.");
+  else if (u.fitted && !u.complete)
+    PUT(c.text, "A mileage is missing, so the total is not certain.");
 }
 
 void Notebook::card_event(const Event& e) {
@@ -367,13 +375,17 @@ void Notebook::build_home() {
   const Settings& set = book_.config.settings;
   const Profile& car = book_.config.profiles[book_.config.active];
 
-  unsigned due = 0, soon = 0, told = 0;
+  unsigned due = 0, soon = 0, told = 0, unknown = 0;
+  bool by_distance = false;
   for (size_t i = 0; i < due_count_; ++i) {
     const Status s = due_[i].due.status;
     due += s <= kDueNow;
     soon += s == kSoon;
     told += s == kNotDue;
+    unknown += s == kUnknown;
+    by_distance = by_distance || (s == kNotDue && due_[i].due.has_distance);
   }
+  char day_text[32];
   // What can be told first, then what cannot, then what is only tracked.
   static const uint8_t kOrder[3] = {kNotDue, kUnknown, kTrackOnly};
   home_jobs_ = 0;
@@ -398,13 +410,29 @@ void Notebook::build_home() {
     PUT(v.home.empty[0], "No jobs are tracked yet.");
     PUT(v.home.empty[1], "Choose them in Settings, Items to track.");
   }
-  if (due) PUT(v.status, "%u due%s", due, soon ? "" : " now");
+  if (due) PUT(v.status, "%u due%s", due, soon || unknown ? "" : " now");
   if (soon) {
     const size_t n = strlen(v.status);
     snprintf(v.status + n, sizeof(v.status) - n, "%s%u due soon", n ? ", " : "", soon);
   }
-  if (!due && !soon && due_count_)
-    PUT(v.status, "%s", told ? "Nothing due" : "Log jobs and set intervals to see what is due");
+  if (!due && !soon && told) {
+    // Only what is known for every job is said for all of them.
+    if (unknown)
+      PUT(v.status, "No known job is due");
+    else if (by_distance && unchecked())
+      PUT(v.status, "Nothing due at %s", fmt_reading(car.odo, unit(), day_text, sizeof(day_text)));
+    else if (by_distance && !live() && car.odo_date.known && today_.known &&
+             car.odo_date.day < today_.day)
+      PUT(v.status, "Nothing due as of %s", date_text(car.odo_date, day_text, sizeof(day_text)));
+    else
+      PUT(v.status, "Nothing due");
+  } else if (!due && !soon && due_count_) {
+    PUT(v.status, "Log jobs and set intervals to see what is due");
+  }
+  if (unknown && (due || soon || told)) {
+    const size_t n = strlen(v.status);
+    snprintf(v.status + n, sizeof(v.status) - n, ", %u unknown", unknown);
+  }
   v.status_tone = due ? kBad : soon ? kWarn : kMuted;
 
   if (car.odo.known) PUT(v.home.digits, "%d", static_cast<int>(to_units(car.odo.mm, unit())));
@@ -424,15 +452,15 @@ void Notebook::build_home() {
   }
   PUT(v.home.unit, "%s", unit_name(unit()));
 
-  const Event* last = NULL;
-  for (size_t i = 0; i < due_count_; ++i) {
+  Latest latest(book_);
+  for (size_t i = 0; i < due_count_; ++i)
+    if (due_[i].due.last) latest.add(book_.index_of(*due_[i].due.last));
+  bool unsure;
+  const int newest = latest.get(&unsure);
+  const Event* last = newest < 0 ? NULL : &book_.event(static_cast<uint32_t>(newest));
+  for (size_t i = 0; last && i < due_count_; ++i) {  // of jobs done together, the first
     const Event* e = due_[i].due.last;
-    if (!e) continue;
-    // Of jobs done together, the first.
-    if (last && e->txn == last->txn
-            ? e->id < last->id
-            : !last || book_.later(book_.index_of(*e), book_.index_of(*last)))
-      last = e;
+    if (e && e->txn == last->txn && e->id < last->id) last = e;
   }
   if (last) {
     char day[24], odo[32], ago[40];
@@ -963,7 +991,7 @@ void Notebook::page_review(Rows& r) {
 
 void Notebook::page_parts(Rows& r) {
   View& v = view_;
-  static const char* const kNames[] = {"Fitted now", "Removed", "All"};
+  static const char* const kNames[] = {"Fitted now", "Not fitted", "All"};
   PUT(v.title, "Parts");
   refresh_parts();
   PUT(v.note, "A part collects distance while it is fitted.");
@@ -984,7 +1012,7 @@ void Notebook::page_parts(Rows& r) {
     char name[64], use[48];
     ViewRow& row = r.add(kGoPart, p.id, fmt_part(p, name, sizeof(name)));
     fmt_usage(u, unit(), use, sizeof(use));
-    PUT(row.value, "%s", !u.fitted ? "Removed" : u.any_distance ? use : "Fitted");
+    PUT(row.value, "%s", u.fitted && u.any_distance ? use : fit_name(u));
     row.icon = kPartIcon;
   }
   if (r.n == before) r.add(kNoCommand, 0, "No parts here yet");
@@ -1001,7 +1029,7 @@ void Notebook::page_part(Rows& r) {
   const Usage u = book_.usage(*p);
   char text[64];
   PUT(v.title, "%s", fmt_part(*p, text, sizeof(text)));
-  PUT(v.note, "%s. Used: %s", u.fitted ? "Fitted now" : "Not fitted",
+  PUT(v.note, "%s. Used: %s", u.fitted ? "Fitted now" : fit_name(u),
       fmt_usage(u, unit(), text, sizeof(text)));
   card_part(*p, u);
   if (u.fitted) {
@@ -1011,6 +1039,7 @@ void Notebook::page_part(Rows& r) {
   } else {
     r.add(kPartRefit, id, "Fit it again");
   }
+  if (u.clash) r.add(kGoRecord, u.clash, "Check this record").tone = kWarn;
   r.add(kHistoryOfPart, id, "History");
   if (u.ever) {
     char day[24];
@@ -1185,19 +1214,25 @@ void Notebook::page_mileage(Rows& r) {
   PUT(c.big, "%s", shown.known ? fmt_reading(shown, unit(), text, sizeof(text)) : "Not known");
   if (unchecked()) {
     card_line("Status", "Not checked yet");
+    if (car.odo.known)
+      card_line("The book has", "%s", fmt_reading(car.odo, unit(), text, sizeof(text)));
   } else if (car.odo.known) {
     card_line("Read by", "%s", car.odo_source == kFromCar ? "The car" : "You");
     card_line("On", "%s", date_text(car.odo_date, text, sizeof(text)));
   }
   if (live())
     PUT(c.text, "Compared with the cluster. In miles it can differ by 1.");
+  else if (unchecked() && book_.config.checked)
+    PUT(c.text, "This does not follow from what the book has. Compare it with the cluster.");
   else if (unchecked())
     PUT(c.text, "Compare it with the cluster. It is not used until you say that it matches.");
+  else if (automatic && car.odo.known && car.odo_source == kFromCar)
+    PUT(c.text, "The car gives no mileage right now. This is the last one it gave.");
   else if (automatic)
     PUT(c.text, "The car has not given a mileage yet. Until it does, enter it by hand.");
   else
     PUT(c.text, "By hand from now on. Turn on Read from the car if this is the car you sit in.");
-  if (unchecked()) r.add(kMatches, 0, "It matches the cluster").action = true;
+  if (unchecked()) r.add(kMatches, live_km(), "It matches the cluster").action = true;
   PUT(r.add(kToggleFromCar, 0, "Read from the car").value, "%s", automatic ? "On" : "Off");
   PUT(r.add(kMileageNow, 0, "Enter it by hand", !live()).value, "%s", live() ? "Not needed" : "");
 }

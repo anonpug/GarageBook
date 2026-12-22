@@ -84,6 +84,10 @@ const char* fmt_due(const DueInfo& d, const Settings& s, char* out, size_t size)
     snprintf(out, size, "No interval set");
     return out;
   }
+  if (d.status == kUnknown && d.unsure) {
+    snprintf(out, size, "Last job not certain");
+    return out;
+  }
   if (d.has_distance) fmt_span(d.left, unit, span, sizeof(span));
   if (d.has_days) fmt_days(d.days_left, days, sizeof(days));
   const bool over_distance = d.has_distance && d.left < 0,
@@ -141,6 +145,10 @@ const char* fmt_part(const Part& p, char* out, size_t size) {
            : p.position == kRear ? ", rear"
                                  : "");
   return out;
+}
+
+const char* fit_name(const Usage& u) {
+  return u.fitted ? "Fitted" : u.ever ? "Removed" : "Not fitted";
 }
 
 const char* fmt_usage(const Usage& u, Unit unit, char* out, size_t size) {

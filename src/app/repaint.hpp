@@ -13,7 +13,9 @@ namespace garage {
 
 /* Only for a page that changed. The original NBT's window shows whole frames
  * drawn by the CPU, and Window::show does not tell what the display answered
- * there: the frame is drawn and posted here, and the answer counts. */
+ * there: the frame is drawn and posted here, and the answer counts. On NBT Evo
+ * nobody can tell: NBT Manager's runner swaps the frame and returns nothing
+ * (video_swap in the SDK's host_abi.h). There a drawn frame counts as shown. */
 inline bool repaint(nbt::ui::Window& window, nbt::ui::Page& page, uint64_t now) {
   window.renderer().invalidate();
   const bool on_screen = window.has_window();

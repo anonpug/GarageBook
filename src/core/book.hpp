@@ -52,9 +52,18 @@ struct Event {
 
 struct Profile {
   bool used;
-  Reading odo;  // the last mileage known for this car
+  /* The last mileage known for this car: worked out from the four below and
+   * the records (Book::work_out_odometer), never stored. */
+  Reading odo;
   Date odo_date;
   uint8_t odo_source;  // a Source
+  /* The last mileage given for itself, by the owner or the car. A record from
+   * the event `own_from` on that says more, and still counts, raises it: when
+   * such a record is corrected or voided, what it raised goes with it. */
+  Reading own;
+  Date own_date;
+  uint8_t own_source;
+  uint32_t own_from;
 };
 
 struct Schedule {
@@ -134,6 +143,7 @@ enum Status { kOverdue, kDueNow, kSoon, kUnknown, kNotDue, kTrackOnly };
 struct DueInfo {
   Status status;
   bool partial;       // one of two thresholds could not be worked out
+  bool unsure;        // a record without a date or mileage may be of a later job than `base`
   const Event* last;  // the newest job of any kind; NULL when none is recorded
   const Event* base;  // the one the interval runs from; NULL when none
   bool has_distance;  // due_at and left hold
@@ -151,6 +161,7 @@ struct Usage {
   Mm distance;        // the sum of what is known
   bool any_distance;  // `distance` counts at least one fitting
   bool complete;      // every fitting's distance is known
+  uint32_t clash;     // the first record that lies before the one it follows; 0
   Date since;         // the current fitting's date, or the last one's
   Reading since_odo;
   Date removed;
@@ -196,11 +207,14 @@ class Book {
   const Part* part(uint32_t id) const;
   Part* part(uint32_t id);
 
-  /* Whether record `a` is of a later job than `b`. */
-  bool later(uint32_t a, uint32_t b) const;
-  const Event* last_service(uint8_t profile, uint16_t item, uint8_t actions) const;
+  /* The last job that has one of `actions`; NULL. `unsure`, when given: a record
+   * that cannot be placed may be of a later one (see Latest). */
+  const Event* last_service(uint8_t profile, uint16_t item, uint8_t actions,
+                            bool* unsure = NULL) const;
   DueInfo due(const Schedule& s, Date today) const;
   Usage usage(const Part& p) const;
+  /* The part's newest fitting or removal that counts; NULL. */
+  const Event* last_move_of(uint32_t part) const;
   /* For each part, in the order of config.parts, whether it is fitted now. */
   void fitted(bool* out) const;
   /* Whether voiding or correcting `e` leaves a history that makes sense. */
@@ -211,10 +225,21 @@ class Book {
   /* What the car's own odometer says now, for the car it belongs to. True
    * when that changed the book. Records are never touched. */
   bool car_odometer(Mm mm, Date today);
+  /* Whether the car's odometer can have gone from what the book knows to `mm`.
+   * If not, one of the two is wrong and only the owner can tell which. */
+  bool car_odometer_fits(Mm mm, Date today) const;
+  /* The owner found `mm` on the instrument cluster too: it is taken, however
+   * far it is from what was known, and the car is believed from now on. */
+  bool check_odometer(Mm mm, Date today);
+  /* The records so far no longer raise the active car's mileage. */
+  void keep_odometer();
+  void work_out_odometer(uint8_t profile);
 
  private:
+  friend class Latest;
   Book(const Book&);
   Book& operator=(const Book&);
+  void set_odometer(uint8_t profile, Reading odo, Date date, uint8_t source);
   struct State {
     uint32_t root;         // index of the event first written
     uint32_t replaced_by;  // index + 1; 0: none
@@ -229,7 +254,27 @@ class Book {
 
   Event* events_;
   State* state_;
+  uint32_t* order_;  // room for usage()
   uint32_t count_;
+};
+
+/* Finds the last of some jobs among records of which a date, a mileage or both
+ * may be missing. Those with a date are in its order, those of one day in the
+ * order of their mileage. One with only a mileage is later than all of them
+ * when it says more than all of them. A record that cannot be placed is taken
+ * as older than what was written down after it; written down after the last
+ * job known, it leaves that one unsure. */
+class Latest {
+ public:
+  explicit Latest(const Book& book) : book_(book), dated_(-1), driven_(-1), bare_(-1), most_(-1) {}
+  void add(uint32_t index);
+  /* An event's index; -1 when there was none. */
+  int get(bool* unsure) const;
+
+ private:
+  const Book& book_;
+  int dated_, driven_, bare_;  // the last of each kind of record
+  Mm most_;                    // of those with a date
 };
 
 bool reading_ok(const Reading& r);

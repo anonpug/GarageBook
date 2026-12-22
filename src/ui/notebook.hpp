@@ -3,13 +3,15 @@
  *
  *  - The knob is enough for everything: turn, press, BACK.
  *  - Nothing is written before a review the owner has seen and pressed Save on.
- *  - Editing needs the car known to stand still and the owner's word that it
- *    is parked. While it moves only the summary shows.
+ *  - Editing needs the car known to stand still, and Park or, where the
+ *    gearbox has not said Park, the owner's word that it is parked. While it moves only the summary
+ * shows.
  *  - The disk is only touched in work(), which main.cpp calls once the screen
  *    that says so is up. "Saved" is said after the store said so. */
 #ifndef GARAGE_UI_NOTEBOOK_HPP
 #define GARAGE_UI_NOTEBOOK_HPP
 
+#include "app/car.hpp"
 #include "app/standstill.hpp"
 #include "core/book.hpp"
 #include "store/store.hpp"
@@ -37,9 +39,9 @@ class Notebook {
 
   /* Before anything else in each pass. `clock_day`: the system clock's date. */
   void tick(uint64_t now, Motion motion, int32_t clock_day);
-  /* What the car says of itself, in each pass before tick(): whether the
-   * gearbox is in Park, and its odometer (Reading::none() without one). */
-  void car(bool park, Reading odometer);
+  /* What the car says of itself, in each pass before tick(): its gearbox
+   * and its odometer (Reading::none() without one). */
+  void car(Gear gear, Reading odometer);
   /* Rows that fit the screen. */
   void set_rows(unsigned visible);
   const View& view();
@@ -74,9 +76,10 @@ class Notebook {
   uint32_t data_revision() const { return data_revision_; }
   Loaded loaded() const { return loaded_; }
   /* The active car's mileage is being read from the car itself. */
-  bool live() const { return book_.config.checked && offered(); }
-  /* The car gives a mileage, and the owner has not compared it yet. */
-  bool unchecked() const { return !book_.config.checked && offered(); }
+  bool live() const { return book_.config.checked && offered() && !odd(); }
+  /* The car gives a mileage, and the owner has not compared it yet, or it does
+   * not follow from the last one. */
+  bool unchecked() const { return offered() && (!book_.config.checked || odd()); }
 
  private:
   Notebook(const Notebook&);
@@ -239,6 +242,9 @@ class Notebook {
   void data_changed();
   void saved_mileage();
   bool offered() const { return live_.known && book_.config.here == book_.config.active; }
+  /* What the car says cannot have come from what the book has. */
+  bool odd() const { return live_.known && !book_.car_odometer_fits(live_.mm, today_); }
+  uint32_t live_km() const { return static_cast<uint32_t>(live_.mm / kMmPerKm); }
   void take_reading();
   void own_mileage(Mm mm);
   void say(uint8_t tone, const char* format, ...) __attribute__((format(printf, 3, 4)));
@@ -262,7 +268,7 @@ class Notebook {
   void begin_draft(Draft::Kind kind);
   void save_draft();
   void void_record(uint32_t id);
-  bool commit(const Txn& txn, Reading odo, Date date);
+  bool commit(const Txn& txn);
   void doubts(char* out, size_t size) const;
 
   void open_picker(PickerUse use);
@@ -320,8 +326,10 @@ class Notebook {
   int32_t clock_day_;
   Date today_;
   bool parked_;  // the owner said so, since the car last moved or was lost
-  bool park_;    // the gearbox says so
-  Reading live_;
+  Gear gear_;
+  bool has_park_;  // the gearbox was in Park once: it says so when it is
+  Reading live_;   // what the car says now
+  bool odd_told_;
   Mm saved_odo_;  // the car's mileage on the disk
 
   Frame stack_[12];
@@ -344,7 +352,7 @@ class Notebook {
   uint64_t toast_until_;
 
   Pending pending_;
-  bool dirty_, check_mileage_, closing_;
+  bool dirty_, mileage_back_, closing_;
   Config before_;  // the book's configuration before what is being saved
   uint32_t before_events_;
 

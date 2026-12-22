@@ -33,26 +33,35 @@ inline bool parse_car_number(const char* value, const char* key, uint32_t* out) 
   return true;
 }
 
-inline bool gear_is_park(const char* value) {
+/* What the gearbox says: nothing usable, Park, or something else. */
+enum Gear { kGearUnknown, kInPark, kNotInPark };
+inline Gear parse_gear(const char* value) {
   uint32_t gear;
-  return value && parse_car_number(value, "gear", &gear) && gear == 3;
+  if (!value || !parse_car_number(value, "gear", &gear) || !gear || gear > 14) return kGearUnknown;
+  return gear == 3 ? kInPark : kNotInPark;  // 15 is said for a moment while shifting
 }
 
 /* A total counts once two looks in a row agree on it: a single odd value while
  * the car wakes up is never taken. A bus that has no value gives 0 or the
- * field's highest number. */
+ * field's highest number. NBT Manager passes on changes only, so the same
+ * total for hours is right as long as it can be read; one that cannot be read
+ * for kLostLooks in a row, or that is not a total any more, is no longer the
+ * car's word. The book keeps the last one, with its date. */
 class Odometer {
  public:
   static const uint32_t kMostKm = 2000000;
-  Odometer() : seen_(0), km_(0) {}
+  static const unsigned kLostLooks = 5;
+  Odometer() : seen_(0), km_(0), lost_(0) {}
 
   /* One look, about once a second; NULL when nothing could be read. */
   void sample(const char* value) {
     uint32_t km;
     if (!value || !parse_car_number(value, "odometer", &km) || !km || km > kMostKm) {
       seen_ = 0;
-      return;  // the last good total stands: it can only be a little behind
+      if (lost_ < kLostLooks && ++lost_ == kLostLooks) km_ = 0;
+      return;
     }
+    lost_ = 0;
     if (seen_ && km >= seen_ && km - seen_ <= 2) km_ = km;
     seen_ = km;
   }
@@ -63,6 +72,7 @@ class Odometer {
 
  private:
   uint32_t seen_, km_;
+  unsigned lost_;
 };
 
 }  // namespace garage

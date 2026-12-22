@@ -128,6 +128,8 @@ $(MOD_APP): $(MOD_OBJ) $(NBT_SDK_MOD_DEPS)
 module: $(MOD_APP)
 
 # --- The signed package, described by release/package.args ---
+# NBT Manager installs each of the two only on its own head unit.
+PACKAGE_PLATFORM := $(if $(filter x86,$(QNX_CPU)),qnx6.5-x86,qnx6.5-armv7le)
 PACKAGE_INPUT ?= $(MOD_APP)
 PACKAGE := $(BUILD_DIR)/$(APP)-$(APP_VERSION).nbt
 package: $(PACKAGE_INPUT)
@@ -135,7 +137,7 @@ package: $(PACKAGE_INPUT)
 	@test -f "$(NBT_MGR_DIR)/tools/package.py" || { echo "NBT_MGR_DIR=$(NBT_MGR_DIR) has no tools/package.py"; exit 1; }
 	rm -f $(PACKAGE)
 	$(PYTHON) $(NBT_MGR_DIR)/tools/package.py @release/package.args --version "$(APP_VERSION)" \
-		--sequence "$(APP_SEQ)" --key "$(APP_KEY)" --output $(PACKAGE) $(PACKAGE_INPUT)
+		--sequence "$(APP_SEQ)" --platform $(PACKAGE_PLATFORM) --key "$(APP_KEY)" --output $(PACKAGE) $(PACKAGE_INPUT)
 
 notice:
 	NBT_SDK_DIR=$(NBT_SDK_ROOT) NBT_TOOLCHAIN=$(NBT_TOOLCHAIN) $(PYTHON) tools/make_notice.py

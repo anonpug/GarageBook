@@ -38,13 +38,17 @@ void apply_settings(const nbt::app::Lifecycle& lifecycle) {
   nbt::app::log_set_debug(!strcmp(lifecycle.settings().get("debug_log", "off"), "on"));
 }
 
-/* The head unit's date, in its own time zone when it has one. */
-int32_t clock_day() {
+/* The head unit's date, in its own time zone when it has one, and the minute
+ * of that day; 0 and -1 when it does not know. */
+int32_t clock_day(int32_t* minute = NULL) {
   const time_t t = time(NULL);
   struct tm local;
+  if (minute) *minute = -1;
   if (t == static_cast<time_t>(-1) || !localtime_r(&t, &local)) return 0;
   const garage::Civil c = {local.tm_year + 1900, local.tm_mon + 1, local.tm_mday};
-  return garage::civil_valid(c) ? garage::days_from_civil(c) : 0;
+  if (!garage::civil_valid(c)) return 0;
+  if (minute) *minute = local.tm_hour * 60 + local.tm_min;
+  return garage::days_from_civil(c);
 }
 
 /* What GarageBook reads of the car: the speed, the gear and the odometer. */
@@ -53,7 +57,7 @@ class Car {
   Car()
       : granted_(false),
         looked_(false),
-        park_(false),
+        gear_(garage::kGearUnknown),
         at_(0),
         odometer_at_(0),
         told_(garage::kMotionUnknown) {}
@@ -67,12 +71,14 @@ class Car {
     uint64_t sequence = 0;
     if (car_.read("driving.speedActual", value, sizeof(value), &sequence))
       still_.sample(value, sequence, now);
-    park_ = car_.read("driving.gear", value, sizeof(value), NULL) && garage::gear_is_park(value);
+    gear_ = car_.read("driving.gear", value, sizeof(value), NULL) ? garage::parse_gear(value)
+                                                                  : garage::kGearUnknown;
     const bool known = odometer_.reading().known;
     if (!known || now - odometer_at_ >= kOdometerMs) {
       odometer_at_ = now;
       odometer_.sample(car_.read("driving.odometer", value, sizeof(value), NULL) ? value : NULL);
-      if (!known && odometer_.reading().known) log_info("the car gives its mileage");
+      if (known != odometer_.reading().known)
+        log_info("the car %s", known ? "no longer gives its mileage" : "gives its mileage");
     }
     looked_ = true;
     at_ = now;
@@ -83,19 +89,22 @@ class Car {
     told_ = m;
     return m;
   }
-  bool park() const { return park_; }
-  garage::Reading odometer() const { return odometer_.reading(); }
+  garage::Gear gear() const { return gear_; }
+  garage::Reading odometer(uint64_t now) const {
+    return still_.silent(now) ? garage::Reading::none() : odometer_.reading();
+  }
   void forget() {
     still_.forget();
     odometer_.forget();
-    park_ = false;
+    gear_ = garage::kGearUnknown;
   }
 
  private:
   nbt::app::CarData car_;
   garage::Standstill still_;
   garage::Odometer odometer_;
-  bool granted_, looked_, park_;
+  bool granted_, looked_;
+  garage::Gear gear_;
   uint64_t at_, odometer_at_;
   garage::Motion told_;
 };
@@ -141,6 +150,7 @@ class App {
         store_(disk),
         book_(store_),
         phone_on_(false),
+
         drawn_(0),
         due_(true),
         refused_(garage::RefusedFrames::kTries) {}
@@ -239,8 +249,10 @@ int App::run() {
 
     window_.poll(now);
     car_.look(now);
-    book_.car(car_.park(), car_.odometer());
-    book_.tick(now, car_.motion(now), clock_day());
+    book_.car(car_.gear(), car_.odometer(now));
+    int32_t minute;
+    const int32_t today = clock_day(&minute);
+    book_.tick(now, car_.motion(now), today);
     bool input_came = false;
     const uint32_t epoch = book_.epoch();
     for (nbt::ui::NavEvent event; window_.next(now, &event);) {
@@ -274,7 +286,7 @@ int App::run() {
       passed = monotonic_ms();
       continue;  // what came of it is shown at once
     }
-    if (phone_on_ && !phone_.update(book_, now) && !phone_failed) {
+    if (phone_on_ && !phone_.update(book_, now, minute) && !phone_failed) {
       phone_failed = true;
       log_info("the phone page could not be written");
     }

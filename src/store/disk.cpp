@@ -122,16 +122,15 @@ DiskResult DataDir::settle() {
    * an fsync of any regular file: the renamed file's own, still open, covers
    * the rename. A module has no way to sync a folder. */
   const bool synced = !sync_fd(fd_);
-  const DiskResult out = synced ? kDiskOk : fail();
+  DiskResult out = synced ? kDiskOk : fail();
   const bool closed = !close(fd_);
   fd_ = -1;
 #if defined(__linux__)
   if (out == kDiskOk) {
     const int dir = ::open(dir_, O_RDONLY | O_DIRECTORY);
-    if (dir >= 0) {
-      sync_fd(dir);
-      close(dir);
-    }
+    const bool kept = dir >= 0 && !sync_fd(dir);
+    if (!kept) out = fail();
+    if (dir >= 0) close(dir);
   }
 #endif
   return out == kDiskOk && !closed ? fail() : out;

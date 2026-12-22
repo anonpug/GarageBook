@@ -19,6 +19,7 @@ enum Motion { kMotionUnknown, kStandingStill, kMoving };
 class Standstill {
  public:
   static const uint64_t kFreshMs = 3000;
+  static const uint64_t kSilentMs = 10000;
   Standstill() : sequence_(0), at_(0), sequenced_(false), known_(false), moving_(false) {}
 
   /* One look at the feed: `value` is NULL when nothing could be read. */
@@ -42,6 +43,10 @@ class Standstill {
     if (!known_ || now < at_ || now - at_ > kFreshMs) return kMotionUnknown;
     return moving_ ? kMoving : kStandingStill;
   }
+  /* The feed was heard, and has been silent for a while: iDrive has stopped
+   * giving values, and those left behind are from before. False when no speed
+   * ever came, which says nothing about the others. */
+  bool silent(uint64_t now) const { return known_ && now >= at_ && now - at_ > kSilentMs; }
   /* The application stood aside: nothing seen before counts any more. */
   void forget() { *this = Standstill(); }
 
