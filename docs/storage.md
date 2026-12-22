@@ -1,0 +1,42 @@
+# Storage and backup
+
+GarageBook keeps the whole book in one file in the private data folder NBT Manager gives it. It uses no network and sends the book nowhere. The phone page is shown through NBT Manager's paired phone app.
+
+| File | What it is |
+| --- | --- |
+| `garagebook.dat` | The book |
+| `garagebook-previous.dat` | The book as it was one save earlier |
+| `garagebook-backup.dat` | The copy you make in Settings |
+| `garagebook-damaged-1.dat` and so on | Files that could not be read, kept as they were |
+| `garagebook-new.dat` | A save in progress, or one that was interrupted |
+
+## A save
+
+1. The new book is written whole to `garagebook-new.dat` and flushed to the disk.
+2. `garagebook.dat` is renamed to `garagebook-previous.dat`.
+3. The new file is renamed to `garagebook.dat` and flushed again. Only then does the app say **Saved**.
+
+If a step fails, the app says that nothing was saved, goes back to the book as it was, and keeps your entries on the review page. If the power goes between steps 2 and 3, the next start uses the previous file.
+
+Records are saved at once. Settings and intervals are saved when you leave the page, after 5 seconds without input, and when the app closes.
+
+## A file that cannot be read
+
+A damaged book is never treated as a first start. The app shows the copy from the save before it, read only, and asks what to do: use that copy, use your backup, or start a new book. The damaged file is renamed and kept.
+
+A book written by a newer GarageBook is left alone. This version does not open it.
+
+## Backup
+
+**Settings → Backup** keeps one copy in the same folder. It helps after a mistake, not after losing the unit: uninstalling the app or wiping or replacing the unit loses the backup together with the book. NBT Manager offers apps no way to export a file to the phone, so GarageBook has none.
+
+## The format
+
+Little-endian numbers without padding, at most one file of about 217 KB with 6,000 records. The code is `src/core/codec.cpp`.
+
+- **Frame, the same in every version:** the magic `GBOOK\r\n\x1a`, a schema number (now 1), a zero, the file's length, a counter raised by each save, and a CRC-32 over everything before it at the end.
+- **Body:** counters and settings, 4 cars, schedules, parts, then the records in the order they were saved.
+
+Distances are whole millimetres, so a reading in miles or kilometres is stored exactly and changing the unit changes no record. Dates are days since 1970. An unknown date or mileage has a flag of its own.
+
+Loading checks the frame, every value's range and every link between records. One wrong value makes the whole file count as damaged.

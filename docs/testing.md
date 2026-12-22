@@ -1,0 +1,62 @@
+# Tests
+
+Nothing here has been checked in a car. `make test` runs all of it on a computer, and CI repeats it on every pull request except the package test, which needs NBT Manager's built verifier.
+
+| Program | What it checks |
+| --- | --- |
+| `test_core` | Dates, distances, due rules, records and the file format, with a second, simpler calculator and seeded random cases |
+| `test_store` | Saving and loading with the disk failing or the power going at every single step |
+| `test_ui` | Whole jobs by the knob alone, the editing lock, repair, and 6 random walks through the app that are reloaded and compared |
+| `render_gallery` | Every screen at five sizes, with no text cut |
+| `test_app.py` | The real program on a virtual display: launch, saved book, moving car, damaged book, idle load, phone page, signed packages |
+| `bench` | Times with a full book. Not a pass or fail test |
+
+`make test-asan` runs the same programs, without the package test, under AddressSanitizer and UndefinedBehaviorSanitizer.
+
+## The plan's test list
+
+**Done** means covered by the tests above. **Car** means only a car can show it.
+
+| ID | Scenario | State |
+| --- | --- | --- |
+| G01 | First start with no mileage or date | Done: `test_ui`, `test_core` |
+| G02, G03 | One record per save, none on cancel, no double press | Done: `test_ui` |
+| G04 | Several jobs together, disk failure | Done: `test_core`, `test_ui` |
+| G05, G06, G07 | Due limits, month ends, leap days, one unknown limit | Done: `test_core` |
+| G08 | Changing the unit changes no record | Done: `test_core` |
+| G09 | Lower or much higher mileage is asked about | Done for entry by hand. There is no automatic reading |
+| G10, G11 | Inspections, later intervals, corrections, voids | Done: `test_core`, `test_ui`. There is no import |
+| G12 | Fit, service, remove, replace, fit again | Done: `test_core`, `test_ui` |
+| G13 | Several cars never mix | Done: `test_core`, `test_ui`. A book cannot be moved to another unit |
+| G14, G15 | Power loss, full disk, damaged or newer files | Done on a simulated disk: `test_store`. **Car** for the real one |
+| G16 | Going back to an older version | A newer book is refused and kept: `test_store`. There is only one format so far |
+| G17 | 5,000 records and more | Done at the limit of 6,000: `test_core`, `bench` |
+| G18 | All screen sizes | Done at five sizes. English only |
+| G19 | BACK, fast turns, presses on a screen not seen yet | Done: `test_ui`, `test_app.py`. **Car** for the feel |
+| G20 | No or old speed, and after a pause | Done: `test_core`, `test_ui`, `test_app.py`. Standing still, not a verified Park |
+| G21, G22 | Camera, parking sensors, sleep and wake | **Car**. The health check is covered by `test_app.py` |
+| G23 | Both packages | Done: built and accepted by `nbt-verify`, altered copies refused |
+| G24 | NBT Manager update | Checked against 0.51.1 only |
+| G25 | Backup and restore | Done for the copy on the unit: `test_store`, `test_ui` |
+| G26 | Idle load and save time | Done on a computer: idle load in `test_app.py`, times in `bench`. **Car** for real times |
+| G27 | A wheel set with a missing mileage | Done as for any part: `test_core`. The total says "At least" |
+| G28 | Reminders on and off, a new day | Done: `test_core`, `test_ui` |
+
+NBT Manager's virtual-machine test of the module was not run, because it needs BlackBerry's QNX development kit.
+
+## Test in a parked car
+
+Use only a car that is parked and stays parked. Write down the unit, the NBT Manager version, the package's SHA-256 and what happened. Do not drive to test anything. A passenger can look at step 9 on a normal trip.
+
+1. Install the package. Note which permissions NBT Manager lists.
+2. Open GarageBook. The welcome page appears, and the footer changes to **Standing still** within a few seconds.
+3. Set the units and the mileage. Compare every digit with the cluster. Track two items and choose **Done**.
+4. Log a job, review it and save it. Close the app by holding BACK, and open it again. The record is there.
+5. Correct the record, then void it. All three entries are in the history.
+6. Fit a part, change the mileage, and check the distance on the part. Replace it.
+7. Make a backup, log another job, and go back to the backup.
+8. With a job half entered, shift to reverse with your foot on the brake so that the camera appears, then go back to Park. The app returns, and nothing was saved. Note whether it asks again if the car is parked.
+9. While the car is driven, only the summary shows and its buttons are grey.
+10. Lock the car until iDrive sleeps, then come back. The book is complete.
+11. Open the phone page. Look through the schedule and the history, then switch iDrive to another screen and back.
+12. Install the same version with a higher sequence number. The book is still there.
