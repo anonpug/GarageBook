@@ -739,6 +739,13 @@ static void automatic() {
   CHECK(!c.n->live() && !strcmp(c.v().odo, "86,500 mi"));
   c.press("Read from the car");
   CHECK(c.n->live() && !strcmp(c.v().odo, "86,477 mi"));
+  // A clock that was ahead for a while does no lasting harm.
+  c.today = day(2031, 1, 1);
+  c.pass();
+  c.today = day(2026, 12, 23);
+  c.pass();
+  c.pass();
+  CHECK(c.n->book().config.profiles[0].odo_date.day == day(2026, 12, 23));
   // Another car's book does not take this car's mileage.
   c.home();
   c.press("Settings");
@@ -764,6 +771,14 @@ static void in_park() {
   CHECK(c.find("Units"));
   c.key(kPress);
   CHECK(!c.v().dialog.shown && !strcmp(c.row("Units").value, "Kilometres"));
+  c.home();
+  c.press("Settings");
+  c.press("Backup");
+  c.press("Back up now");
+  c.toast("Backup made");
+  c.press("Go back to the backup");
+  c.yes();
+  c.toast("Backup restored");
   c.home();
   c.press("Log a job");
   c.press("Engine oil");

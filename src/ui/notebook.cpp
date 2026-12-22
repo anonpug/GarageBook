@@ -1161,7 +1161,7 @@ void Notebook::work() {
       say(kBad, l == kFirstRun ? "There is no backup" : "The backup cannot be read");
       return;
     }
-    if (motion_ != kStandingStill || !parked_) return;  // the car moved off meanwhile
+    if (motion_ != kStandingStill || !(parked_ || park_)) return;  // the car moved off meanwhile
     ask(kRestoreDialog, 0, "Go back to the backup?", "Replace the book",
         "The backup has %u records, the book now %u. What was added since the backup is lost from "
         "the book.",
