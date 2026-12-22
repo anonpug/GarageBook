@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <string.h>
 
+#include "core/book.hpp"
 #include "nbt/ui/draw.hpp"
 #include "nbt/ui/fonts.hpp"
 
@@ -576,8 +577,9 @@ void draw_dialog(Canvas& c, const View& v, uint32_t accent) {
 }  // namespace
 
 uint32_t Painter::accent(unsigned index) {
-  static const uint32_t kColors[] = {0xff5500, 0x60aaec, 0x9ee0a3, 0xc5b5ff, 0xef7777};
-  return kColors[index < 5 ? index : 0];
+  static const uint32_t kColors[kAccents] = {0xff5500, 0x00a3ff, 0x39ff14,
+                                             0xa033ff, 0xff1435, 0xf2ff00};
+  return kColors[index < kAccents ? index : 0];
 }
 
 Painter::Painter() : cut(NULL), view_(NULL) {

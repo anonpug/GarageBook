@@ -45,4 +45,6 @@ Since 0.1.0-beta.3:
 
 The books of all three betas are kept. None of them can open a book saved by this version ([going back](docs/storage.md#a-file-that-cannot-be-read)).
 
+The accent colors are now Orange, Electric Blue, Neon Green, Ultraviolet, Race Red and Racing Yellow. A book with one of the paler colors opens with the one that replaced it.
+
 Since 0.1.0-beta.1: GarageBook's own book mark replaces the three stripes beside the name, and the car's mileage waits for your check.
