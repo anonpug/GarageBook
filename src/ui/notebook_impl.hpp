@@ -37,7 +37,6 @@ struct Notebook::Rows {
     memset(&r, 0, sizeof(r));
     snprintf(r.text, sizeof(r.text), "%s", text);
     r.enabled = enabled;
-    r.opens = c != kNoCommand && enabled;
     if (n == focus) {
       command = enabled ? c : kNoCommand;
       arg = a;

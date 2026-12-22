@@ -99,8 +99,7 @@ const char* fmt_due(const DueInfo& d, const Settings& s, char* out, size_t size)
   else if (span[0] && days[0])
     snprintf(out, size, "%s or %s left", span, days);
   else if (span[0] || days[0])
-    snprintf(out, size, "%s left%s", span[0] ? span : days,
-             d.partial ? " (one limit unknown)" : "");
+    snprintf(out, size, "%s left%s", span[0] ? span : days, d.partial ? ", or sooner" : "");
   else if (!d.last)
     snprintf(out, size, "No job recorded");
   else if (!d.base)

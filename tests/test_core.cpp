@@ -5,6 +5,7 @@
 #include <time.h>
 #include <vector>
 
+#include "app/car.hpp"
 #include "app/standstill.hpp"
 #include "app/today.hpp"
 #include "check.hpp"
@@ -389,6 +390,18 @@ static void files() {
     }
   }
   CHECK(refused > 1000);
+  // A book of schema 1: the mileage was the owner's, and now comes from the car.
+  {
+    std::vector<uint8_t> old = v;
+    CHECK(decode(&v[0], v.size(), &a) == kDecoded && a.config.here == 0);
+    for (unsigned p = kMaxProfiles; p-- > 0;) old.erase(old.begin() + 54 + 16 * p + 15);
+    old.erase(old.begin() + 37);
+    old[8] = 1;
+    for (int i = 0; i < 4; ++i) old[12 + i] = static_cast<uint8_t>(old.size() >> (8 * i));
+    const uint32_t sum = crc32(&old[0], old.size() - 4);
+    for (int i = 0; i < 4; ++i) old[old.size() - 4 + i] = static_cast<uint8_t>(sum >> (8 * i));
+    CHECK(decode(&old[0], old.size(), &b) == kDecoded && bytes_of(b) == v);
+  }
   // A newer version's file is told from a damaged one.
   v[8] = kSchema + 1;
   const uint32_t crc = crc32(&v[0], v.size() - 4);
@@ -439,6 +452,51 @@ static void car() {
   unsigned speed;
   for (unsigned i = 0; i < sizeof(bad) / sizeof(*bad); ++i)
     CHECK(!Standstill::parse(bad[i], &speed));
+
+  // The odometer: whole kilometres, taken when two looks agree.
+  Odometer o;
+  CHECK(!o.reading().known);
+  o.sample("{\"odometer\":139100}");
+  CHECK(!o.reading().known);
+  o.sample("{\"odometer\":139100}");
+  CHECK(o.reading().known && o.reading().mm == 139100 * kMmPerKm);
+  static const char* const odd[] = {"{\"odometer\":0}",
+                                    "{\"odometer\":4294967295}",
+                                    "{\"odometer\":16777215}",
+                                    "{\"odometer\":-1}",
+                                    "{\"odometer\":139100.5}",
+                                    "{\"odometer\":0139100}",
+                                    "{\"odometer\":99999999999}",
+                                    "{\"odometer\":}",
+                                    "{\"odo\":139100}",
+                                    "{\"odometer\":139100} ",
+                                    "",
+                                    NULL};
+  for (unsigned i = 0; i < sizeof(odd) / sizeof(*odd); ++i) {
+    o.sample(odd[i]);
+    o.sample(odd[i]);
+    CHECK(o.reading().mm == 139100 * kMmPerKm);
+  }
+  o.sample("{\"odometer\":900000}");  // one odd look
+  o.sample("{\"odometer\":139101}");
+  CHECK(o.reading().mm == 139100 * kMmPerKm);
+  o.sample("{\"odometer\":139102}");
+  CHECK(o.reading().mm == 139102 * kMmPerKm);
+  o.forget();
+  CHECK(!o.reading().known);
+  CHECK(gear_is_park("{\"gear\":3}") && !gear_is_park("{\"gear\":2}") && !gear_is_park(NULL) &&
+        !gear_is_park("{\"gear\":30}") && !gear_is_park("{\"gear\":15}"));
+  Book m;
+  const Date now = Date::at(ymd(2026, 12, 22));
+  CHECK(m.init() && m.confirm_odometer(mi(60000), Date::none()));
+  CHECK(m.car_odometer(96560 * kMmPerKm, now));  // the same kilometre: the owner's mile stays
+  CHECK(m.config.profiles[0].odo.mm == mi(60000) && m.config.profiles[0].odo_source == kFromCar &&
+        !m.car_odometer(96560 * kMmPerKm, now));
+  CHECK(m.car_odometer(90000 * kMmPerKm, now) && m.config.profiles[0].odo.mm == 90000 * kMmPerKm);
+  m.config.here = kNoCar;
+  CHECK(!m.car_odometer(90001 * kMmPerKm, now) && m.consistent());
+  m.config.here = 1;
+  CHECK(!m.consistent());  // there is no car 2
 
   // G06: the clock is believed only when it fits what is known.
   Book b;

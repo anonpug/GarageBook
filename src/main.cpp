@@ -6,6 +6,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "app/car.hpp"
 #include "app/phone.hpp"
 #include "app/repaint.hpp"
 #include "nbt/app/car_data.hpp"
@@ -23,9 +24,10 @@ using garage::Notebook;
 using nbt::app::log_info;
 using nbt::app::monotonic_ms;
 
-const uint64_t kSpeedMs = 250;    // between two looks at the speed
-const uint64_t kGapMs = 3000;     // a loop that stood still this long was set aside
-const uint64_t kSettleMs = 5000;  // settings are written after this long without input
+const uint64_t kSpeedMs = 250;      // between two looks at the speed
+const uint64_t kOdometerMs = 1000;  // the odometer, once it is known
+const uint64_t kGapMs = 3000;       // a loop that stood still this long was set aside
+const uint64_t kSettleMs = 5000;    // settings are written after this long without input
 
 void rest(unsigned ms) {
   const timespec delay = {0, static_cast<long>(ms) * 1000000L};
@@ -45,34 +47,56 @@ int32_t clock_day() {
   return garage::civil_valid(c) ? garage::days_from_civil(c) : 0;
 }
 
-class Speed {
+/* What GarageBook reads of the car: the speed, the gear and the odometer. */
+class Car {
  public:
-  Speed() : granted_(false), looked_(false), at_(0), told_(garage::kMotionUnknown) {}
+  Car()
+      : granted_(false),
+        looked_(false),
+        park_(false),
+        at_(0),
+        odometer_at_(0),
+        told_(garage::kMotionUnknown) {}
   void start() {
     granted_ = car_.init();
-    log_info("speed %s", granted_ ? "available" : "not granted: editing stays locked");
+    log_info("car data %s", granted_ ? "available" : "not granted: read only, mileage by hand");
   }
-  garage::Motion now(uint64_t now) {
-    if (granted_ && (!looked_ || now - at_ >= kSpeedMs)) {
-      looked_ = true;
-      at_ = now;
-      char value[201];
-      uint64_t sequence = 0;
-      if (car_.read("driving.speedActual", value, sizeof(value), &sequence))
-        still_.sample(value, sequence, now);
+  void look(uint64_t now) {
+    if (!granted_ || (looked_ && now - at_ < kSpeedMs)) return;
+    char value[201];
+    uint64_t sequence = 0;
+    if (car_.read("driving.speedActual", value, sizeof(value), &sequence))
+      still_.sample(value, sequence, now);
+    park_ = car_.read("driving.gear", value, sizeof(value), NULL) && garage::gear_is_park(value);
+    const bool known = odometer_.reading().known;
+    if (!known || now - odometer_at_ >= kOdometerMs) {
+      odometer_at_ = now;
+      odometer_.sample(car_.read("driving.odometer", value, sizeof(value), NULL) ? value : NULL);
+      if (!known && odometer_.reading().known) log_info("the car gives its mileage");
     }
+    looked_ = true;
+    at_ = now;
+  }
+  garage::Motion motion(uint64_t now) {
     const garage::Motion m = still_.motion(now);
     if (m != told_) nbt::app::log_debug("motion: %d", static_cast<int>(m));
     told_ = m;
     return m;
   }
-  void forget() { still_.forget(); }
+  bool park() const { return park_; }
+  garage::Reading odometer() const { return odometer_.reading(); }
+  void forget() {
+    still_.forget();
+    odometer_.forget();
+    park_ = false;
+  }
 
  private:
   nbt::app::CarData car_;
   garage::Standstill still_;
-  bool granted_, looked_;
-  uint64_t at_;
+  garage::Odometer odometer_;
+  bool granted_, looked_, park_;
+  uint64_t at_, odometer_at_;
   garage::Motion told_;
 };
 
@@ -127,7 +151,7 @@ class App {
     if (load) {
       log_info("book: %s, %u records", loaded_name(),
                static_cast<unsigned>(book_.book().event_count()));
-      speed_.start();
+      car_.start();
       phone_on_ = phone_.start();
       log_info("phone page %s", phone_on_ ? "on" : "off");
     }
@@ -164,7 +188,7 @@ class App {
   garage::Painter painter_;
   garage::Phone phone_;
   bool phone_on_;
-  Speed speed_;
+  Car car_;
   uint32_t drawn_;
   bool due_;
   garage::RefusedFrames refused_;
@@ -207,14 +231,16 @@ int App::run() {
     // Back from behind iDrive: what was seen and said before does not count.
     const bool shown = lifecycle_.consume_show_requested();
     if (shown || now - passed > kGapMs) {
-      speed_.forget();
+      car_.forget();
       book_.resumed();
       due_ = true;
     }
     passed = now;
 
     window_.poll(now);
-    book_.tick(now, speed_.now(now), clock_day());
+    car_.look(now);
+    book_.car(car_.park(), car_.odometer());
+    book_.tick(now, car_.motion(now), clock_day());
     bool input_came = false;
     const uint32_t epoch = book_.epoch();
     for (nbt::ui::NavEvent event; window_.next(now, &event);) {
@@ -260,7 +286,7 @@ int App::run() {
       idle.waited(start, monotonic_ms());
     }
   }
-  if (book_.flush()) write();  // settings changed a moment ago
+  if (book_.flush(true)) write();  // settings changed a moment ago, or the mileage
   return refused_.waiting() ? 1 : 0;
 }
 
