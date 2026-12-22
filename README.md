@@ -71,7 +71,7 @@ Entries can be changed only while the car stands still and is in Park. If the ca
 
 The NBT Manager phone app can show the book: open the car, then **GarageBook → Phone page**. It has the next jobs, the schedule, the parts, the history and the app's status.
 
-It is view only, and GarageBook has to be open in the car. While iDrive shows another screen, the phone keeps the last page it received.
+It is view only, and GarageBook has to be open in the car. While iDrive shows another screen, the phone keeps the last page it received. The time at the top says of when it is.
 
 ## Good to know
 

@@ -75,7 +75,7 @@ struct Car {
     for (int i = 0; i < 2; ++i) {
       now += 500;
       const Civil today = {2026, 12, 22};
-      n.car(false, odometer);
+      n.car(kGearUnknown, odometer);
       n.tick(now, motion, days_from_civil(today));
       n.view();
       n.presented();
@@ -313,6 +313,46 @@ static void all(const char* dir, int width, int height) {
   s.take(c.n, "repair");
   c.press("Start a new book");
   s.take(c.n, "start-new");
+
+  // What the book cannot be sure of.
+  {
+    Car d;
+    Store doubt(d.disk);
+    Book b;
+    CHECK(b.init() && doubt.load(&b) == kFirstRun);
+    b.config.settings.setup_done = b.config.checked = true;
+    add(b, kServiceEvent, 1, kServiced, 80000, 2026, 2, 14);
+    add(b, kServiceEvent, 1, kServiced, 0, 0, 0, 0);  // when, nobody knows
+    add(b, kServiceEvent, 2, kReplaced, 85000, 2026, 9, 5);
+    plan(b, 1, 5000, 0, true);
+    plan(b, 2, 5000, 0, true);
+    fit(b, 71, 0, 80000, 2026, 5, 2);
+    add(b, kPartEvent, 1, kRemoved, 82000, 2026, 6, 2);
+    add(b, kPartEvent, 1, kInstalled, 81000, 2026, 7, 2);
+    CHECK(b.check_odometer(139100 * kMmPerKm, Date::none()) && doubt.save(&b) == kSaved);
+    d.odometer = Reading::at(239100 * kMmPerKm);
+    CHECK(d.n.start(true));
+    d.pass();
+    s.take(d.n, "home-doubt-new");
+    d.quiet();
+    s.take(d.n, "home-doubt");
+    d.press("Odometer");
+    s.take(d.n, "mileage-doubt");
+    d.home();
+    d.press("Schedule");
+    d.press("Engine oil");
+    s.take(d.n, "item-doubt");
+    d.home();
+    d.press("Parts");
+    d.key(kTurnRight, 2);
+    d.key(kPress);
+    s.take(d.n, "part-doubt");
+    d.press("Remove it");
+    d.press("Mileage then");
+    d.key(kTurnLeft, 9);
+    d.confirm();
+    s.take(d.n, "job-doubt");
+  }
 
   // Long names, numbers and units together.
   Book b;

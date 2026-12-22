@@ -80,5 +80,22 @@ jobs:
       - run: make -C app -j"$(nproc)" module
       # As the community catalog builds it: the same payload path.
       - run: make -C app -j"$(nproc)" module QNX_CPU=x86 BUILD_DIR=build-catalog
+      # The packages of these very modules, signed with a throwaway key, against
+      # the verifier of the NBT Manager version in docs/compatibility.md.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: NBTFoundry/manager
+          ref: 7d9a1b307270efee34dfd2ee1365fbbe16aaa5bc
+          path: manager
+          persist-credentials: false
+      - run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libssl-dev zlib1g-dev zstd
+          git -C manager -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --depth 1 third_party/zstd
+          make -C manager -j"$(nproc)" "$PWD/manager/build/nbt-verify"
+          mkdir -p app/build-x86 && cp app/build-catalog/nbt-garagebook.so app/build-x86/
+      - run: python3 -m unittest -v test_app.PackageTest
+        working-directory: app/tests
+        env:
+          NBT_REQUIRE_PACKAGES: "1"
       # legal/NOTICE.txt is current (it carries the toolchain's notices).
       - run: make -C app notice-check

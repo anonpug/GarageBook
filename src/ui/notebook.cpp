@@ -26,8 +26,10 @@ Notebook::Notebook(Store& store)
       clock_day_(0),
       today_(Date::none()),
       parked_(false),
-      park_(false),
+      gear_(kGearUnknown),
+      has_park_(false),
       live_(Reading::none()),
+      odd_told_(false),
       saved_odo_(-1),
       depth_(0),
       home_jobs_(0),
@@ -47,7 +49,7 @@ Notebook::Notebook(Store& store)
       toast_until_(0),
       pending_(kNothing),
       dirty_(false),
-      check_mileage_(false),
+      mileage_back_(false),
       closing_(false),
       before_events_(0),
       visible_(6),
@@ -95,22 +97,31 @@ void Notebook::saved_mileage() {
   saved_odo_ = p.odo.known ? p.odo.mm : -1;
 }
 
-void Notebook::car(bool park, Reading odometer) {
-  if (park != park_) {
-    park_ = park;
+void Notebook::car(Gear gear, Reading odometer) {
+  if (gear == kInPark && motion_ == kStandingStill) has_park_ = true;
+  if (gear != gear_) {
+    gear_ = gear;
     changed(false);
-    if (!park && !parked_ && pending_ == kNothing && motion_ == kStandingStill &&
+    if (gear == kNotInPark && has_park_) parked_ = false;
+    if (gear != kInPark && !parked_ && pending_ == kNothing && motion_ == kStandingStill &&
         (editing() || dialog_ != kNoDialog)) {
       stop_editing();
       say(kWarn, "Editing stopped: not in Park");
     }
   }
   if (!store_.writable()) odometer = Reading::none();  // the book cannot take it
-  const bool given = odometer.known != live_.known;
-  if (given || (!book_.config.checked && odometer.mm != live_.mm)) changed(false);
+  const bool given = odometer.known != live_.known, moved = odometer.mm != live_.mm;
   live_ = odometer;
   if (given) data_changed();  // the phone tells it too
   take_reading();
+  if (moved && unchecked()) changed(false);
+  if (odd_told_ == (book_.config.checked && unchecked())) return;
+  odd_told_ = !odd_told_;
+  data_changed();
+  if (odd_told_) {
+    char now[32];
+    say(kWarn, "The car says %s: check the mileage", fmt_reading(live_, unit(), now, sizeof(now)));
+  }
 }
 
 /* The car's word goes into the book, once the owner has checked it. */
@@ -121,7 +132,7 @@ void Notebook::take_reading() {
   if (!book_.car_odometer(live_.mm, today_)) return;
   data_changed();
   const Mm apart = was.odo.mm - live_.mm;
-  if (was.odo.known && was.odo_source == kFromOwner &&
+  if (offered() && was.odo.known && was.odo_source == kFromOwner &&
       (apart > kSameMm || (apart < 0 && was.odo_date.known && today_.known &&
                            was.odo_date.day == today_.day && -apart > 100 * kMmPerKm))) {
     char now[32], before[32];
@@ -442,7 +453,11 @@ bool Notebook::gate(Command command, uint32_t arg) {
     say(kWarn, motion_ == kMoving ? "Locked: the car is moving" : "Locked: no speed from the car");
     return false;
   }
-  if (parked_ || park_) return true;
+  if (parked_ || gear_ == kInPark) return true;
+  if (gear_ == kNotInPark && has_park_) {
+    say(kWarn, "Locked: put the car in Park");
+    return false;
+  }
   held_ = command;
   held_arg_ = arg;
   ask(kParkedDialog, 0, "Is the car parked?", "It is parked",
@@ -492,8 +507,8 @@ void Notebook::answer(uint32_t button) {
       break;
     }
     case kMatchesDialog:
-      run(kMatches, 0);
-      run(kFinishSetup, 0);
+      run(kMatches, arg);
+      if (!unchecked()) run(kFinishSetup, 0);
       break;
     case kSwitchDialog:
       edit_config();
@@ -859,10 +874,15 @@ void Notebook::run(Command command, uint32_t arg) {
       break;
     case kMatches:
       if (!unchecked()) break;
+      // Only the number that was on the screen has been compared.
+      if (live_.mm - arg * kMmPerKm > kSameMm || arg * kMmPerKm - live_.mm > kSameMm) {
+        say(kWarn, "The mileage changed: compare it again");
+        break;
+      }
       edit_config();
-      book_.config.checked = true;
+      book_.check_odometer(live_.mm, today_);
+      data_changed();
       say(kGood, "The mileage is read from the car now");
-      take_reading();
       if (top().page == kMileage) pop();
       changed(true);
       break;
@@ -886,7 +906,7 @@ void Notebook::run(Command command, uint32_t arg) {
     case kFinishSetup:
       if (unchecked()) {
         char says[32];
-        ask(kMatchesDialog, 0, "Does the mileage match?", "It matches",
+        ask(kMatchesDialog, live_km(), "Does the mileage match?", "It matches",
             "The car says %s. Compare it with the instrument cluster.",
             fmt_reading(live_, unit(), says, sizeof(says)));
         break;
@@ -1042,8 +1062,8 @@ void Notebook::take_picker(bool known) {
     draft_.date = known ? d : Date::none();
     draft_.date_set = true;
     // The car's reading is of now: not for a job of another day.
-    if (draft_.kind != Draft::kCorrection && today_.known) {
-      const bool now = draft_.date.known && draft_.date.day == today_.day;
+    if (draft_.kind != Draft::kCorrection) {
+      const bool now = today_.known && draft_.date.known && draft_.date.day == today_.day;
       if (now && !draft_.odo_set)
         fill_mileage();
       else if (!now && draft_.odo_read)
@@ -1080,8 +1100,9 @@ void Notebook::take_picker(bool known) {
 
 // --- Saving ---
 
-bool Notebook::commit(const Txn& txn, Reading odo, Date date) {
-  const bool was_dirty = dirty_;
+bool Notebook::commit(const Txn& txn) {
+  const bool was_dirty = dirty_, was_live = live();
+  const Reading was = book_.config.profiles[book_.config.active].odo;
   edit_config();
   const Applied a = book_.apply(txn);
   if (a != kApplied) {
@@ -1091,18 +1112,11 @@ bool Notebook::commit(const Txn& txn, Reading odo, Date date) {
                                      : "Not saved: these entries do not fit the history");
     return false;
   }
-  Profile& car = book_.config.profiles[book_.config.active];
+  const Reading& now = book_.config.profiles[book_.config.active].odo;
   // Not past what the car itself says.
-  if (odo.known && (!car.odo.known || odo.mm > car.odo.mm) &&
-      !(live() && odo.mm - car.odo.mm > kSameMm)) {
-    car.odo = odo;
-    car.odo_date = date;
-    car.odo_source = txn.items[0].source == kFromCar ? kFromCar : kFromOwner;
-  }
-  // The car's mileage may have come from the record that no longer counts.
-  const Event* old = txn.items[0].link ? book_.find_event(txn.items[0].link) : NULL;
-  check_mileage_ = !live() && old && old->odo.known && car.odo.known && old->odo.mm == car.odo.mm &&
-                   !(odo.known && odo.mm == old->odo.mm);
+  if (was_live && now.mm - was.mm > kSameMm) book_.keep_odometer();
+  // The mileage came from the record that no longer counts.
+  mileage_back_ = !was_live && txn.items[0].link && was.known && (!now.known || now.mm < was.mm);
   data_changed();
   pending_ = kWriteTxn;
   changed(true);
@@ -1134,7 +1148,7 @@ void Notebook::save_draft() {
     x.date = d.date;
     x.source = d.odo_read ? kFromCar : kFromOwner;
   }
-  commit(t, d.odo, d.date);
+  commit(t);
 }
 
 void Notebook::void_record(uint32_t id) {
@@ -1151,7 +1165,7 @@ void Notebook::void_record(uint32_t id) {
   t.items[0].odo = e->odo;
   t.items[0].date = e->date;
   draft_.base = depth_ - 1;
-  commit(t, Reading::none(), Date::none());
+  commit(t);
 }
 
 /* What about the entered values does not fit the rest of the book. */
@@ -1169,6 +1183,16 @@ void Notebook::doubts(char* out, size_t size) const {
     if ((e.date.day < d.date.day) != (e.odo.mm < d.odo.mm)) {
       snprintf(out, size, "Check this: a record of %s has %s.", date_text(e.date, b, sizeof(b)),
                fmt_reading(e.odo, unit(), a, sizeof(a)));
+      return;
+    }
+  }
+  if (d.kind == Draft::kReplacePart || d.kind == Draft::kRemovePart ||
+      d.kind == Draft::kRefitPart) {
+    const Event* e = book_.last_move_of(d.items[0]);
+    if (e && e->odo.known && d.odo.mm + kSameMm < e->odo.mm) {
+      snprintf(out, size, "Check this: it was %s at %s.",
+               e->action == kInstalled ? "fitted" : "removed",
+               fmt_reading(e->odo, unit(), a, sizeof(a)));
       return;
     }
   }
@@ -1208,7 +1232,8 @@ void Notebook::work() {
       say(kBad, l == kFirstRun ? "There is no backup" : "The backup cannot be read");
       return;
     }
-    if (motion_ != kStandingStill || !(parked_ || park_)) return;  // the car moved off meanwhile
+    if (motion_ != kStandingStill || !(parked_ || gear_ == kInPark))
+      return;  // the car moved off meanwhile
     ask(kRestoreDialog, 0, "Go back to the backup?", "Replace the book",
         "The backup has %u records, the book now %u. What was added since the backup is lost from "
         "the book.",
@@ -1252,10 +1277,14 @@ void Notebook::work() {
   }
   if (s == kNotConfirmed)
     say(kWarn, "Saved, but the disk did not confirm it");
-  else if (what == kWriteTxn && check_mileage_) {
+  else if (what == kWriteTxn && mileage_back_) {
+    const Reading& now = book_.config.profiles[book_.config.active].odo;
     char odo[32];
-    say(kWarn, "Saved. Check Mileage: it still says %s",
-        fmt_reading(book_.config.profiles[book_.config.active].odo, unit(), odo, sizeof(odo)));
+    if (now.known)
+      say(kWarn, "Saved. The mileage is now %s: check it",
+          fmt_reading(now, unit(), odo, sizeof(odo)));
+    else
+      say(kWarn, "Saved. The mileage is not known any more: enter it");
   } else if (what != kWriteConfig || repaired)
     say(kGood, what == kWriteRestored ? "Backup restored" : "Saved");
   if (s == kSaved && what == kWriteTxn && book_.event_count() >= kWarnEvents)

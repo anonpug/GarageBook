@@ -28,6 +28,8 @@ const char* fmt_state(const DueInfo& d, const Settings& s, char* out, size_t siz
 /* "Due at 87,500 mi or 06/30/2027"; empty when no threshold is known. */
 const char* fmt_threshold(const DueInfo& d, const Settings& s, char* out, size_t size);
 const char* fmt_part(const Part& p, char* out, size_t size);  // "Brake pad set, front"
+/* "Fitted", "Removed", or "Not fitted" when no fitting counts any more. */
+const char* fit_name(const Usage& u);
 /* "12,300 mi", "At least 4,000 mi", "Unknown" */
 const char* fmt_usage(const Usage& u, Unit unit, char* out, size_t size);
 

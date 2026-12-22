@@ -6,6 +6,7 @@ car's speed and a phone page), the signed package and the notices."""
 import os
 from pathlib import Path
 import re
+import resource
 import select
 import shutil
 import signal
@@ -52,7 +53,9 @@ class App:
         full = {k: v for k, v in os.environ.items() if not k.startswith("NBT_") and k != "DISPLAY"}
         full.update(env)
         self.proc = subprocess.Popen([str(APP), *args], stdout=subprocess.DEVNULL,
-                                     stderr=subprocess.PIPE, env=full, pass_fds=pass_fds)
+                                     stderr=subprocess.PIPE, env=full, pass_fds=pass_fds,
+                                     # A write past a limit fails instead of ending it.
+                                     preexec_fn=lambda: signal.signal(signal.SIGXFSZ, signal.SIG_IGN))
         self.lines, self.seen, self.buf = [], [], b""
 
     def wait(self, pattern, timeout=20.0):
@@ -243,12 +246,12 @@ class UserLaunchTest(unittest.TestCase):
         self.tap(PRESS, wait=0.8)  # Review
         self.tap(PRESS)  # Save
         app.wait(r"disk work took")
-        self.until(lambda: any("Car 1, 86,433 mi, read from the car" in w for w in self.widgets()),
+        self.until(lambda: any("86,433 mi, read from the car" in w for w in self.widgets()),
                    f"phone: {self.widgets()}")
         # Driven on: shown at once, written when the program ends.
         before = (self.data / "garagebook.dat").read_bytes()
         self.odometer = 139200
-        self.until(lambda: any("Car 1, 86,495 mi" in w for w in self.widgets()), f"phone: {self.widgets()}")
+        self.until(lambda: any("86,495 mi, read" in w for w in self.widgets()), f"phone: {self.widgets()}")
         self.assertEqual((self.data / "garagebook.dat").read_bytes(), before)
         self.assertEqual(app.stop(), 0, app.seen[-20:])
         self.assertNotEqual((self.data / "garagebook.dat").read_bytes(), before)
@@ -256,12 +259,13 @@ class UserLaunchTest(unittest.TestCase):
         self.odometer = None
         (self.cds / "nbt-bridge1-cds-driving.odometer").unlink()
         app = self.start("book: loaded, 1 records")
-        self.until(lambda: any("Car 1, 86,495 mi" in w for w in self.widgets()), f"phone: {self.widgets()}")
+        self.until(lambda: any("86,495 mi, read" in w for w in self.widgets()), f"phone: {self.widgets()}")
         # The phone looks at the history; what it sends reaches nothing else.
         self.until(lambda: "choice\tview" in self.page.read_text(), "no phone page")
         self.events.write_text("1\tview\tHistory\n2\trows\t1\n3\trows\t@0\n")
         self.until(lambda: any(re.match(r"list\trows\t[^\t]+\t1\t0\t1\tEngine oil: Serviced, .*, 86,433 mi$", w)
                                for w in self.widgets()), "no history on the phone")
+        self.assertRegex(self.widgets()[1], r"^text\tCar 1, as of \d\d/\d\d/\d{4} \d?\d:\d\d [AP]M$")
         self.events.write_text("4\tview\tSchedule\n5\tfilter\tUnknown\n")
         self.until(lambda: "text\tNothing here." in self.widgets(), "no filter on the phone")
         self.events.write_text("6\tfilter\tAll\n")
@@ -305,6 +309,20 @@ class UserLaunchTest(unittest.TestCase):
         self.assertEqual((self.data / "garagebook.dat").read_bytes(), b"GBOOK\r\n\x1a" + bytes(200))
         self.assertEqual([p.name for p in self.data.iterdir()], ["garagebook.dat"])
 
+    def test_a_refused_page_is_sent_to_the_phone_again(self):
+        """Nothing else happens in between that would bring a new page."""
+        app = self.start()
+        app.wait(r"motion: 1")
+        self.until(lambda: any(w.startswith("text\tCar 1") for w in self.widgets()), "no phone page")
+        soft, hard = resource.prlimit(app.proc.pid, resource.RLIMIT_FSIZE)
+        resource.prlimit(app.proc.pid, resource.RLIMIT_FSIZE, (0, hard))  # its writes fail now
+        self.events.write_text("1\tview\tHistory\n")
+        app.wait(r"the phone page could not be written")
+        self.assertFalse(any("No records yet" in w for w in self.widgets()))
+        resource.prlimit(app.proc.pid, resource.RLIMIT_FSIZE, (soft, hard))
+        self.until(lambda: any("No records yet" in w for w in self.widgets()), "not sent again", seconds=20)
+        self.assertEqual(app.stop(), 0, app.seen[-20:])
+
     def test_it_rests_and_survives_a_lost_controller(self):
         app = self.start()
         app.wait(r"motion: 1")
@@ -319,7 +337,39 @@ class UserLaunchTest(unittest.TestCase):
         self.assertEqual(app.stop(), 0, app.seen[-20:])
 
 
+def manifest(package):
+    """The lines a package says of itself: after magic, sizes and version."""
+    data = package.read_bytes()
+    size = struct.unpack(">8sIIQ", data[:24])[1]
+    return data[24:24 + size].decode().splitlines()
+
+
 class PackageTest(unittest.TestCase):
+    def test_make_package_builds_for_each_head_unit(self):
+        """The documented command, with this checkout's own modules."""
+        verify = MGR_DIR / "build" / "nbt-verify"
+        built = {"armle-v7": ("qnx6.5-armv7le", ROOT / "build/nbt-garagebook.so"),
+                 "x86": ("qnx6.5-x86", ROOT / "build-x86/nbt-garagebook.so")}
+        if not verify.exists() or not all(payload.exists() for _, payload in built.values()):
+            if os.environ.get("NBT_REQUIRE_PACKAGES"):
+                self.fail("the modules or build/nbt-verify are missing")
+            self.skipTest("the modules or the manager's build/nbt-verify are not built")
+        with tempfile.TemporaryDirectory() as tmp:
+            key, public = Path(tmp) / "app.key", Path(tmp) / "app.pub"
+            subprocess.run(["openssl", "genrsa", "-out", key, "3072"], check=True, capture_output=True)
+            subprocess.run(["openssl", "rsa", "-in", key, "-pubout", "-out", public], check=True, capture_output=True)
+            for cpu, (platform, payload) in built.items():
+                out = Path(tmp) / f"{platform}.nbt"
+                made = subprocess.run(["make", "package", f"QNX_CPU={cpu}", f"PACKAGE_INPUT={payload}", f"PACKAGE={out}",
+                                       f"APP_KEY={key}", "APP_VERSION=0.1.0", "APP_SEQ=1000",
+                                       f"NBT_MGR_DIR={MGR_DIR.resolve()}", f"NBT_SDK_DIR={SDK_DIR.resolve()}"],
+                                      cwd=ROOT, capture_output=True, text=True)
+                self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+                for other in ("qnx6.5-armv7le", "qnx6.5-x86"):
+                    code = subprocess.run([str(verify), "--platform", other, str(out), str(public), "garagebook",
+                                           "nbt_6.5_armv7"], capture_output=True).returncode
+                    self.assertEqual(code == 0, other == platform, f"{platform} package on {other}")
+
     def test_nbt_manager_takes_the_package(self):
         """Signed with a throw-away key, for both head units; one changed byte
         is refused."""
@@ -354,6 +404,7 @@ class PackageTest(unittest.TestCase):
                              "bridge-optional=status,live-settings,gamepad,touch,car-data,companion",
                              "bridge-cds=driving.speedActual,driving.odometer,driving.gear"):
                     self.assertIn(line, out)
+                self.assertTrue(any(line.startswith("assets_size=") for line in manifest(package)), "no notices in it")
                 data = bytearray(package.read_bytes())
                 data[-1] ^= 1
                 package.write_bytes(data)

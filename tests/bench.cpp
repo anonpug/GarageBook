@@ -60,7 +60,29 @@ static void fill(Book& b) {
   }
 }
 
+/* The heaviest part there can be: one wheel set, on and off 3,000 times. */
+static void one_part() {
+  Book b;
+  CHECK(b.init());
+  for (int32_t i = 0; b.event_count() < kMaxEvents; ++i) {
+    Txn t = b.begin();
+    t.count = 1;
+    t.has_part = t.items[0].new_part = !i;
+    t.part.preset = part_preset_at(0).id;
+    t.items[0].kind = kPartEvent;
+    t.items[0].item = 1;
+    t.items[0].action = i % 2 ? kRemoved : kInstalled;
+    t.items[0].odo = Reading::at((1000 + i * 10) * kMmPerMile);
+    CHECK(b.apply(t) == kApplied);
+  }
+  const double from = ms();
+  const Usage u = b.usage(b.config.parts[0]);
+  printf("one part, %u times fitted  %7.2f ms\n", u.fittings, ms() - from);
+  CHECK(u.complete && u.distance == 30000 * kMmPerMile);
+}
+
 int main() {
+  one_part();
   FakeDisk disk;
   {
     Book full;

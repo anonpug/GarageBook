@@ -44,3 +44,6 @@ Source, licences and problems: https://github.com/anonpug/GarageBook
 release/icon.png
 --name
 GarageBook
+# The notices of everything in the payload go with it.
+--assets
+legal
