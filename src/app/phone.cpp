@@ -10,6 +10,7 @@ namespace garage {
 namespace {
 
 const char* const kNames[] = {"Home", "Schedule", "Parts", "History", "Status"};
+const char* const kFilters[] = {"All", "Due and soon", "Favorites", "Unknown"};
 const unsigned kRows = 12;  // of a list at a time: well inside the page's 4 KiB
 
 const char* name_of(uint32_t item) {
@@ -23,6 +24,7 @@ struct Window {
   nbt::app::Companion::Row rows[kRows];
   unsigned first, total, count;
   explicit Window(unsigned from) : first(from), total(0), count(0) {}
+  bool reached() const { return count || !total; }
   /* The next row's text, or NULL when it is outside the window. */
   char* next(uint32_t key) {
     const unsigned at = total++;
@@ -38,6 +40,7 @@ struct Window {
 
 Phone::Phone()
     : view_(0),
+      filter_(0),
       first_(0),
       changed_(true),
       written_(false),
@@ -52,6 +55,9 @@ bool Phone::update(Notebook& book, uint64_t now) {
     if (!strcmp(e.id, "view")) {
       for (unsigned i = 0; i < kViews; ++i)
         if (!strcmp(e.value, kNames[i]) && view_ != i) view_ = i, first_ = 0, changed_ = true;
+    } else if (!strcmp(e.id, "filter")) {
+      for (unsigned i = 0; i < 4; ++i)
+        if (!strcmp(e.value, kFilters[i]) && filter_ != i) filter_ = i, first_ = 0, changed_ = true;
     } else if (!strcmp(e.id, "rows") && nbt::app::Companion::window(e, &first)) {
       first_ = first;
       changed_ = true;
@@ -65,28 +71,28 @@ bool Phone::update(Notebook& book, uint64_t now) {
   at_ = now;
   revision_ = book.data_revision();
   motion_ = book.motion();
-  build(book);
+  if (!build(book)) {  // the list got shorter: from its start again
+    first_ = 0;
+    build(book);
+  }
   return page_.publish();
 }
 
-void Phone::build(Notebook& book) {
+bool Phone::build(Notebook& book) {
   page_.begin();
   page_.title("GarageBook");
   if (!book.usable()) {
     page_.text("The book needs attention: open GarageBook in the car.");
-    return;
+    return true;
   }
   page_.choice("view", "Show", kNames[view_], kNames, kViews);
   switch (view_) {
     case kSchedule:
-      schedule(book);
-      break;
+      return schedule(book);
     case kParts:
-      parts(book.book());
-      break;
+      return parts(book.book());
     case kHistory:
-      history(book.book());
-      break;
+      return history(book.book());
     case kStatus:
       status(book);
       break;
@@ -94,6 +100,7 @@ void Phone::build(Notebook& book) {
       home(book);
       break;
   }
+  return true;
 }
 
 void Phone::home(Notebook& n) {
@@ -132,11 +139,16 @@ void Phone::home(Notebook& n) {
   page_.text(text);
 }
 
-void Phone::schedule(Notebook& n) {
+bool Phone::schedule(Notebook& n) {
   const Settings& set = n.book().config.settings;
+  page_.choice("filter", "Which", kFilters[filter_], kFilters, 4);
   Window w(first_);
   for (size_t i = 0; i < n.due_count(); ++i) {
     const DueRow& r = n.due_at(i);
+    const Status s = r.due.status;
+    if ((filter_ == 1 && s > kSoon) || (filter_ == 2 && !r.schedule->favorite) ||
+        (filter_ == 3 && s != kUnknown))
+      continue;
     char* text = w.next(r.schedule->item);
     if (!text) continue;
     char left[64];
@@ -144,12 +156,13 @@ void Phone::schedule(Notebook& n) {
              fmt_state(r.due, set, left, sizeof(left)));
   }
   if (!w.total)
-    page_.text("Nothing is tracked yet.");
+    page_.text(n.due_count() ? "Nothing here." : "Nothing is tracked yet.");
   else
     page_.list("rows", "Schedule", w.total, w.first, w.rows, w.count);
+  return w.reached();
 }
 
-void Phone::parts(const Book& b) {
+bool Phone::parts(const Book& b) {
   const Unit unit = static_cast<Unit>(b.config.settings.unit);
   Window w(first_);
   for (uint32_t i = b.config.part_count; i-- > 0;) {
@@ -168,9 +181,10 @@ void Phone::parts(const Book& b) {
     page_.text("No parts yet.");
   else
     page_.list("rows", "Parts, newest first", w.total, w.first, w.rows, w.count);
+  return w.reached();
 }
 
-void Phone::history(const Book& b) {
+bool Phone::history(const Book& b) {
   const Unit unit = static_cast<Unit>(b.config.settings.unit);
   Window w(first_);
   for (uint32_t i = b.event_count(); i-- > 0;) {
@@ -186,14 +200,15 @@ void Phone::history(const Book& b) {
              p ? fmt_part(*p, name, sizeof(name)) : name_of(e.item), action_name(e.action),
              fmt_date(e.date, b.config.settings.date_format, day, sizeof(day)),
              fmt_reading(e.odo, unit, odo, sizeof(odo)),
-             !replaced       ? ""
-             : how == kVoids ? " (voided)"
-                             : " (corrected)");
+             replaced                   ? (how == kVoids ? " (voided)" : " (corrected later)")
+             : e.link_kind == kCorrects ? " (correction)"
+                                        : "");
   }
   if (!w.total)
     page_.text("No records yet.");
   else
     page_.list("rows", "Records, last saved first", w.total, w.first, w.rows, w.count);
+  return w.reached();
 }
 
 void Phone::status(Notebook& n) {
@@ -205,6 +220,15 @@ void Phone::status(Notebook& n) {
              : n.motion() == kMoving    ? "The car is moving: the car shows the summary only."
              : n.motion() == kStandingStill ? "The car is standing still."
                                             : "No speed from the car.");
+  const Settings& set = n.book().config.settings;
+  char lead[32];
+  if (set.reminders)
+    snprintf(text, sizeof(text), "Shown as Soon from %s or %u days before.",
+             fmt_reading(Reading::at(set.lead), static_cast<Unit>(set.unit), lead, sizeof(lead)),
+             set.lead_days);
+  else
+    snprintf(text, sizeof(text), "Soon before due is off.");
+  page_.text(text);
   page_.text("This page only shows the book. Changes are made in the parked car.");
   page_.text("It is up to date while GarageBook is open in the car.");
 }

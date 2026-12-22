@@ -315,7 +315,7 @@ class Notebook {
   uint64_t toast_until_;
 
   Pending pending_;
-  bool dirty_, closing_;
+  bool dirty_, check_mileage_, closing_;
   Config before_;  // the book's configuration before what is being saved
   uint32_t before_events_;
 

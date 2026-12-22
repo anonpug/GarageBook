@@ -44,6 +44,7 @@ Notebook::Notebook(Store& store)
       toast_until_(0),
       pending_(kNothing),
       dirty_(false),
+      check_mileage_(false),
       closing_(false),
       before_events_(0),
       visible_(6),
@@ -382,7 +383,7 @@ bool Notebook::gate(Command command, uint32_t arg) {
     return false;
   }
   if (motion_ != kStandingStill) {
-    say(kWarn, "Locked: no speed from the car");
+    say(kWarn, motion_ == kMoving ? "Locked: the car is moving" : "Locked: no speed from the car");
     return false;
   }
   if (parked_) return true;
@@ -508,7 +509,14 @@ void Notebook::run(Command command, uint32_t arg) {
       push(kPart, arg);
       break;
     case kGoRecord:
-      push(kRecord, arg);
+      // From a record to its correction and back: one page, however often.
+      if (top().page == kRecord) {
+        top().arg = arg;
+        top().focus = top().first = 0;
+        changed(true);
+      } else {
+        push(kRecord, arg);
+      }
       break;
     case kCycleSchedule:
       schedule_filter_ = next_of(schedule_filter_, 5), changed(true);
@@ -983,6 +991,10 @@ bool Notebook::commit(const Txn& txn, Reading odo, Date date) {
     car.odo = odo;
     car.odo_date = date;
   }
+  // The car's mileage may have come from the record that no longer counts.
+  const Event* old = txn.items[0].link ? book_.find_event(txn.items[0].link) : NULL;
+  check_mileage_ = old && old->odo.known && car.odo.known && old->odo.mm == car.odo.mm &&
+                   !(odo.known && odo.mm == old->odo.mm);
   data_changed();
   pending_ = kWriteTxn;
   changed(true);
@@ -1078,6 +1090,7 @@ void Notebook::work() {
       say(kBad, l == kFirstRun ? "There is no backup" : "The backup cannot be read");
       return;
     }
+    if (motion_ != kStandingStill || !parked_) return;  // the car moved off meanwhile
     ask(kRestoreDialog, 0, "Go back to the backup?", "Replace the book",
         "The backup has %u records, the book now %u. What was added since the backup is lost from "
         "the book.",
@@ -1120,9 +1133,13 @@ void Notebook::work() {
   }
   if (s == kNotConfirmed)
     say(kWarn, "Saved, but the disk did not confirm it");
-  else if (what != kWriteConfig || repaired)
+  else if (what == kWriteTxn && check_mileage_) {
+    char odo[32];
+    say(kWarn, "Saved. Check Mileage: it still says %s",
+        fmt_reading(book_.config.profiles[book_.config.active].odo, unit(), odo, sizeof(odo)));
+  } else if (what != kWriteConfig || repaired)
     say(kGood, what == kWriteRestored ? "Backup restored" : "Saved");
-  if (what == kWriteTxn && book_.event_count() >= kWarnEvents)
+  if (s == kSaved && what == kWriteTxn && book_.event_count() >= kWarnEvents)
     say(kWarn, "Saved. The book is nearly full: %u of %u records",
         static_cast<unsigned>(book_.event_count()), static_cast<unsigned>(kMaxEvents));
 }

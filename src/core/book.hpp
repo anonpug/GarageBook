@@ -192,6 +192,8 @@ class Book {
   const Event* last_service(uint8_t profile, uint16_t item, uint8_t actions) const;
   DueInfo due(const Schedule& s, Date today) const;
   Usage usage(const Part& p) const;
+  /* For each part, in the order of config.parts, whether it is fitted now. */
+  void fitted(bool* out) const;
   /* Whether voiding or correcting `e` leaves a history that makes sense. */
   bool may_void(uint32_t index) const;
 

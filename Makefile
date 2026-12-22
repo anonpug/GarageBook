@@ -4,6 +4,7 @@
 #                     the screens, their drawing, the launches, the package
 #   test-asan         the same (not the package) under AddressSanitizer and UBSan
 #   host              build/nbt-garagebook-host (Linux, X11)
+#   bench             times with a full book, on this computer
 #   gallery           the screens as pictures in build/gallery
 #   module            build/nbt-garagebook.so, the head unit's payload:
 #                     NBT Evo, or with QNX_CPU=x86 the original NBT (then in
@@ -39,6 +40,7 @@ stamp = $(OBJ_DIR)/$(1).stamp
 BOOK_SRC := $(wildcard src/core/*.cpp src/store/*.cpp) src/ui/format.cpp src/ui/notebook.cpp src/ui/pages.cpp
 APP_SRC := $(BOOK_SRC) src/ui/paint.cpp src/app/phone.cpp src/main.cpp
 UNIT_TESTS := test_core test_store test_ui
+DESK := $(UNIT_TESTS) bench
 
 APP_INC := $(NBT_SDK_INC) $(NBT_SDK_UI_INC) -Isrc -DGARAGE_VERSION='"$(APP_VERSION)"'
 WARN := -std=c++11 -O2 -Wall -Wextra -Werror -Wno-format-truncation -fno-exceptions -fno-rtti
@@ -52,7 +54,7 @@ objs = $(patsubst %.cpp,$(OBJ_DIR)/$(1)/%.o,$(2))
 HOST_APP := $(BUILD_DIR)/nbt-$(APP)-host
 ASAN_APP := $(BUILD_DIR)/nbt-$(APP)-asan
 
-.PHONY: all host test test-asan gallery check-static-init format module package notice notice-check clean
+.PHONY: all host test test-asan bench gallery check-static-init format module package notice notice-check clean
 .SECONDARY:
 all: host
 
@@ -71,7 +73,7 @@ $(ASAN_APP): $(call objs,asan,$(APP_SRC)) $(NBT_SDK_UI_ASAN_LIBS)
 host: $(HOST_APP)
 
 # --- Tests ---
-$(addprefix $(BUILD_DIR)/tests/host/,$(UNIT_TESTS)): $(BUILD_DIR)/tests/host/%: $(OBJ_DIR)/host/tests/%.o $(call objs,host,$(BOOK_SRC))
+$(addprefix $(BUILD_DIR)/tests/host/,$(DESK)): $(BUILD_DIR)/tests/host/%: $(OBJ_DIR)/host/tests/%.o $(call objs,host,$(BOOK_SRC))
 	@mkdir -p $(dir $@)
 	$(CXX) $^ -o $@
 $(addprefix $(BUILD_DIR)/tests/asan/,$(UNIT_TESTS)): $(BUILD_DIR)/tests/asan/%: $(OBJ_DIR)/asan/tests/%.o $(call objs,asan,$(BOOK_SRC))
@@ -95,6 +97,9 @@ test-asan: export UBSAN_OPTIONS := halt_on_error=1:print_stacktrace=1
 test-asan: $(ASAN_APP) $(addprefix $(BUILD_DIR)/tests/asan/,$(UNIT_TESTS) render_gallery)
 	@$(call RUN_TESTS,asan)
 	NBT_GARAGEBOOK_APP=$(abspath $(ASAN_APP)) $(PYTHON) -m unittest discover -s tests -v -k Launch
+
+bench: $(BUILD_DIR)/tests/host/bench
+	$<
 
 gallery: $(BUILD_DIR)/tests/host/render_gallery
 	@mkdir -p $(BUILD_DIR)/gallery

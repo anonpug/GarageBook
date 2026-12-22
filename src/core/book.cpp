@@ -372,6 +372,32 @@ int Book::last_move(uint32_t part) const {
   return best;
 }
 
+void Book::fitted(bool* out) const {
+  /* The newest move of each part decides. The parts are in the order of their
+   * ids, so one pass over the history does. */
+  uint32_t newest[kMaxParts];
+  for (uint32_t i = 0; i < config.part_count; ++i) out[i] = false, newest[i] = 0;
+  for (uint32_t i = 0; i < count_; ++i) {
+    const Event& e = events_[i];
+    if (!state_[i].current || e.kind != kPartEvent ||
+        (e.action != kInstalled && e.action != kRemoved))
+      continue;
+    uint32_t low = 0, high = config.part_count;
+    while (low < high) {
+      const uint32_t mid = low + (high - low) / 2;
+      if (config.parts[mid].id < e.item)
+        low = mid + 1;
+      else
+        high = mid;
+    }
+    if (low == config.part_count || config.parts[low].id != e.item ||
+        state_[i].root + 1 < newest[low])
+      continue;
+    newest[low] = state_[i].root + 1;
+    out[low] = e.action == kInstalled;
+  }
+}
+
 bool Book::may_void(uint32_t index) const {
   if (index >= count_ || !state_[index].current) return false;
   const Event& e = events_[index];

@@ -23,15 +23,16 @@ class Phone {
   Phone(const Phone&);
   Phone& operator=(const Phone&);
   enum View { kHome, kSchedule, kParts, kHistory, kStatus, kViews };
-  void build(Notebook& book);
+  bool build(Notebook& book);
   void home(Notebook& book);
-  void schedule(Notebook& book);
-  void parts(const Book& book);
-  void history(const Book& book);
+  /* False when the rows asked for are past the end of the list. */
+  bool schedule(Notebook& book);
+  bool parts(const Book& book);
+  bool history(const Book& book);
   void status(Notebook& book);
 
   nbt::app::Companion page_;
-  unsigned view_, first_;
+  unsigned view_, filter_, first_;
   bool changed_, written_;
   uint32_t revision_;
   Motion motion_;

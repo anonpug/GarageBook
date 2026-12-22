@@ -100,8 +100,7 @@ size_t Notebook::due_count() {
 void Notebook::refresh_parts() {
   if (parts_revision_ == data_revision_) return;
   parts_revision_ = data_revision_;
-  for (uint32_t i = 0; i < book_.config.part_count; ++i)
-    fitted_[i] = book_.usage(book_.config.parts[i]).fitted;
+  book_.fitted(fitted_);
 }
 
 void Notebook::refresh_history() {
@@ -964,6 +963,13 @@ void Notebook::page_settings(Rows& r) {
         fmt_reading(Reading::at(set.lead), unit(), b, sizeof(b)));
     PUT(r.add(kChooseLeadDays, 0, "Remind before, days").value, "%u days", set.lead_days);
   }
+  {
+    ViewRow& row = r.add(kNoCommand, 0, "Today");
+    PUT(row.value, "%s", today_.known ? date_text(today_, b, sizeof(b)) : "Not known");
+    PUT(row.detail, "%s",
+        today_.known ? "From the car's clock"
+                     : "The car's clock is not set, or a record is dated later");
+  }
   PUT(r.add(kGo, kCars, "Vehicles").value, "Car %u", book_.config.active + 1u);
   PUT(r.add(kGo, kBackup, "Backup").value, "%u records",
       static_cast<unsigned>(book_.event_count()));
@@ -1005,8 +1011,8 @@ void Notebook::page_cars(Rows& r) {
 
 void Notebook::page_backup(Rows& r) {
   PUT(view_.title, "Backup");
-  PUT(view_.note, "One copy, kept on this head unit. It does not survive");
-  PUT(view_.note2, "a wiped or replaced unit.");
+  PUT(view_.note, "One copy, kept on this head unit. Uninstalling the app or");
+  PUT(view_.note2, "replacing the unit loses it, together with the book.");
   PUT(r.add(kMakeBackup, 0, "Back up now").value, "Replaces the last one");
   PUT(r.add(kRestoreBackup, 0, "Go back to the backup").value, "Asks first");
 }

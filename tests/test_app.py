@@ -245,6 +245,11 @@ class UserLaunchTest(unittest.TestCase):
         self.events.write_text("1\tview\tHistory\n2\trows\t1\n3\trows\t@0\n")
         self.until(lambda: any(re.match(r"list\trows\t[^\t]+\t1\t0\t1\tEngine oil: Serviced, .*, 22,200 mi$", w)
                                for w in self.widgets()), "no history on the phone")
+        self.events.write_text("4\tview\tSchedule\n5\tfilter\tUnknown\n")
+        self.until(lambda: "text\tNothing here." in self.widgets(), "no filter on the phone")
+        self.events.write_text("6\tfilter\tAll\n")
+        self.until(lambda: any(w.startswith("list\trows\tSchedule\t1\t0\t1\tEngine oil: ") for w in self.widgets()),
+                   "no schedule on the phone")
         self.assertLessEqual({w.split("\t")[0] for w in self.widgets()}, {"title", "text", "choice", "list"})
         self.assertEqual(app.stop(), 0, app.seen[-20:])
 

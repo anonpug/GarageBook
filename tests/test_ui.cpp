@@ -234,6 +234,10 @@ static void service_job() {
         87501 * kMmPerMile);  // a lower one never takes over
   c.at("Engine oil");
   CHECK(strstr(c.v().note, "Corrected by"));
+  for (int i = 0; i < 9; ++i) {  // never deeper than one page
+    c.press("The correction");
+    c.press("What it corrects");
+  }
   c.press("The correction");
   c.press("Void it");
   c.yes();
@@ -480,6 +484,81 @@ static void repair() {
   CHECK(c.n->closing());
 }
 
+/* The day changes while the app is open; a clock set back is not believed. */
+static void new_day() {
+  Car c;
+  c.setup(60000);
+  c.press("Schedule");
+  c.press("Brake fluid");
+  c.press("Every months");
+  c.press("3 months");
+  c.press("Log this job");
+  c.press("Mileage then");
+  c.number(60000);
+  c.key(kPress);
+  c.press("Save");
+  c.home();
+  const struct {
+    int32_t day;
+    const char* state;
+  } kDays[] = {{day(2027, 2, 1), "Not due"},
+               {day(2027, 3, 21), "Soon"},
+               {day(2027, 3, 22), "Due"},
+               {day(2027, 3, 23), "Overdue"},
+               {day(2026, 12, 10), "Nothing to tell yet"},
+               {0, "Nothing to tell yet"}};
+  const Files before = c.disk.files;
+  for (unsigned i = 0; i < 6; ++i) {
+    c.today = kDays[i].day;
+    c.pass();
+    CHECK(!strcmp(c.v().home.state, kDays[i].state));
+  }
+  CHECK(c.disk.files == before);
+}
+
+/* The mileage came from a record that is then corrected: the owner is told. */
+static void typo() {
+  Car c;
+  c.setup(60000);
+  c.press("Log job");
+  c.press("Engine oil");
+  c.press("Mileage then");
+  c.number(90000);
+  c.key(kPress);
+  c.press("Save");
+  c.toast("Saved");
+  c.home();
+  c.press("History");
+  c.press("Engine oil");
+  c.press("Correct it");
+  c.press("Mileage then");
+  c.number(60100);
+  c.key(kPress);
+  c.press("Save");
+  c.toast("Saved. Check Mileage: it still says 90,000 mi");
+  CHECK(c.n->book().config.profiles[0].odo.mm == 90000 * kMmPerMile);
+}
+
+/* The car moves off while the backup is read: nothing is asked any more. */
+static void backup_on_the_move() {
+  Car c;
+  c.setup(60000);
+  c.press("Settings");
+  c.press("Backup");
+  c.press("Back up now");
+  CHECK(c.find("Go back to the backup"));
+  c.n->key(kPress);
+  CHECK(c.n->busy());
+  c.motion = kMoving;
+  c.n->tick(c.now, c.motion, c.today);
+  c.n->work();
+  c.pass();
+  CHECK(!c.v().dialog.shown && c.v().home.passive);
+  c.motion = kStandingStill;
+  c.pass();
+  CHECK(!c.v().dialog.shown);
+}
+
 static void cars() {
   Car c;
   c.setup(60000);
@@ -572,6 +651,13 @@ static void walk() {
         c.disk.stop = -1;
       const View& v = c.v();
       CHECK(v.title[0]);
+      if (i % 64 == 0) {
+        bool fitted[kMaxParts];
+        const Book& b = c.n->book();
+        b.fitted(fitted);
+        for (uint32_t k = 0; k < b.config.part_count; ++k)
+          CHECK(fitted[k] == b.usage(b.config.parts[k]).fitted);
+      }
       pages |= 1u << (v.title[0] & 31);
       ended(v.title, sizeof(v.title));
       ended(v.note, sizeof(v.note));
@@ -608,6 +694,9 @@ int main() {
   unseen();
   failures();
   repair();
+  new_day();
+  typo();
+  backup_on_the_move();
   cars();
   sections();
   walk();
