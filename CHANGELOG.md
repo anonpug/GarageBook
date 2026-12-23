@@ -2,13 +2,6 @@
 
 Newest first.
 
-## Unreleased
-
-- Confirming a mileage you did not change no longer asks "Lower than before?" with the same number twice.
-- A mileage rounded to whole miles no longer turns a job's distance to unknown right after it was logged.
-- A new record with the same mileage as one of another day is no longer marked "Check this".
-- BACK on "Does the mileage match?" goes back, and the button that says no is named No.
-
 ## 0.1.0
 
 The first version. In a car only the mileage has been checked.
@@ -49,6 +42,10 @@ Since 0.1.0-beta.3:
 - The knob stays on the same job when a list is sorted anew.
 - Another car's book no longer affects the date of this car's mileage.
 - A phone page is sent again after a failed write even if it has not changed.
+- Confirming a mileage you did not change no longer asks "Lower than before?" with the same number twice.
+- A mileage rounded to whole miles no longer turns a job's distance to unknown right after it was logged.
+- A new record with the same mileage as one of another day is no longer marked "Check this".
+- BACK on "Does the mileage match?" goes back, and the button that says no is named No.
 
 The books of all three betas are kept. None of them can open a book saved by this version ([going back](docs/storage.md#a-file-that-cannot-be-read)).
 
