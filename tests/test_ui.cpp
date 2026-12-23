@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
-/* The screens without a display: whole jobs by the knob alone, the editing
- * lock, failed saves, repair, and a long random walk (plan G01-G13, G17-G22). */
+/* The screens without a display: whole jobs by the knob alone, also
+ * while the car is driven, failed saves, repair, and a long random walk (plan G01-G13, G17-G22). */
 #include <string.h>
 
-#include "app/standstill.hpp"
 #include "beta1_book.hpp"
 #include "beta1_jobs.hpp"
 #include "beta2_book.hpp"
@@ -26,23 +25,10 @@ struct Car {
   Store* store;
   Notebook* n;
   uint64_t now;
-  Motion motion;
   int32_t today;
-  bool park, drive, neutral;  // what the gearbox says; none: nothing
-  int32_t km;                 // the car's own odometer; 0: it gives none
+  int32_t km;  // the car's own odometer; 0: it gives none
 
-  Car()
-      : store(NULL),
-        n(NULL),
-        now(1000),
-        motion(kStandingStill),
-        today(day(2026, 12, 22)),
-        park(false),
-        drive(false),
-        neutral(false),
-        km(0) {
-    boot();
-  }
+  Car() : store(NULL), n(NULL), now(1000), today(day(2026, 12, 22)), km(0) { boot(); }
   ~Car() {
     delete n;
     delete store;
@@ -56,12 +42,8 @@ struct Car {
     pass();
   }
   void tick() {
-    n->car(park      ? kInPark
-           : drive   ? kInGear
-           : neutral ? kInNeutral
-                     : kGearUnknown,
-           km ? Reading::at(km * kMmPerKm) : Reading::none());
-    n->tick(now, motion, today);
+    n->car(km ? Reading::at(km * kMmPerKm) : Reading::none());
+    n->tick(now, today);
   }
   /* One pass of the main loop. */
   void pass(uint64_t ms = 500) {
@@ -108,7 +90,6 @@ struct Car {
       CHECK(false);
     }
     key(kPress);
-    if (v().dialog.shown && !strcmp(v().dialog.title, "Is the car parked?")) key(kPress);
   }
   const ViewRow& row(const char* text) {
     CHECK(find(text));
@@ -361,46 +342,44 @@ static void together() {
   CHECK(c.n->book().event(0).txn == c.n->book().event(1).txn);
 }
 
-static void lock() {
+/* Nothing is locked while the car is driven: a job is logged, a setting is
+ * changed and the backup is brought back as the kilometres pass. */
+static void while_driving() {
   Car c;
-  c.setup(60000);
-  const Files before = c.disk.files;
+  c.km = 139100;
+  c.pass();
+  c.setup(0);
   c.press("Log a job");
   c.press("Engine oil");
-  c.press("Mileage then");
-  c.motion = kMotionUnknown;
-  c.pass();
-  c.at("What was done?");  // out of the form, the draft is gone
-  CHECK(c.v().row_total > 20);
+  for (int i = 0; i < 5; ++i) ++c.km, c.pass();
+  CHECK(c.find("Mileage then"));  // the form is still there
+  c.press("Review");
+  const int32_t then = c.km;
+  ++c.km, c.pass();
+  CHECK(c.find("Save"));
+  c.key(kPress);
+  c.toast("Saved");
+  CHECK(c.n->book().event_count() == 1 && c.n->book().event(0).source == kFromCar);
+  CHECK(c.n->book().event(0).odo.mm >= then * kMmPerKm - 5 * kMmPerKm &&
+        c.n->book().event(0).odo.mm <= c.km * kMmPerKm);
   c.home();
-  CHECK(c.v().locked && c.v().home.enabled[1]);
-  c.press("Schedule");  // looking is fine
-  c.press("Engine oil");
-  c.press("Favorite");
-  c.toast("Locked: no speed from the car");
-  c.motion = kMoving;
+  CHECK(!c.v().locked && !strcmp(c.v().footer, "Car 1"));
+  c.press("Settings");
+  c.press("Units");
+  CHECK(!strcmp(c.row("Units").value, "Kilometres"));
+  c.press("Backup");
+  c.press("Back up now");
+  c.toast("Backup made");
+  CHECK(c.find("Go back to the backup"));
+  c.n->key(kPress);
+  CHECK(c.n->busy());
+  ++c.km, c.tick();
+  c.n->work();
   c.pass();
-  CHECK(c.v().layout == kHomeLayout && c.v().home.passive);
-  c.key(kTurnRight);
-  c.key(kPress);
-  c.n->tap(0);
-  c.pass();
-  c.key(kOptionKey);
-  CHECK(c.v().layout == kHomeLayout && c.v().focus == 0 && !c.n->closing());
-  // Standing still again: asked again.
-  c.motion = kStandingStill;
-  c.pass();
-  CHECK(c.find("Settings"));
-  c.key(kPress);
-  CHECK(c.find("Units"));
-  c.key(kPress);
-  CHECK(c.v().dialog.shown && !strcmp(c.v().dialog.title, "Is the car parked?"));
-  c.key(kBackKey);
-  c.key(kBackKey);
-  c.at("GarageBook");
-  CHECK(c.disk.files == before);
-  c.key(kBackKey);
-  CHECK(c.n->closing());
+  c.yes();
+  c.toast("Backup restored");
+  c.home();
+  CHECK(!strcmp(c.v().home.odo_line, "Read from the car") && c.v().home.enabled[0]);
 }
 
 static void unseen() {
@@ -706,56 +685,6 @@ static void no_clock() {
   while (c.v().picker.button < 0) c.key(kPress);
   c.key(kPress);
   CHECK(!strcmp(c.row("Mileage then").value, "Set") && !c.row("Review").enabled);
-}
-
-/* In a gear nothing can be edited; in Neutral only with a manual gearbox. */
-static void not_in_park() {
-  Car c;
-  c.setup(60000);
-  c.motion = kMoving, c.pass(), c.motion = kStandingStill;  // "It is parked" is over
-  c.drive = true;
-  c.pass();
-  CHECK(c.v().locked && strstr(c.v().footer, "In gear: read only"));
-  c.press("Settings");
-  CHECK(c.find("Units"));
-  c.key(kPress);
-  c.toast("Locked: a gear is engaged");
-  CHECK(!c.v().dialog.shown);
-  c.drive = false, c.neutral = true;
-  c.pass();
-  CHECK(!c.v().locked && c.find("Units"));
-  c.key(kPress);
-  CHECK(c.v().dialog.shown);  // it may be a manual gearbox: asked
-  c.key(kTurnRight);
-  c.key(kPress);
-  c.key(kPress);
-  CHECK(!c.v().dialog.shown);
-  c.neutral = false, c.drive = true, c.pass();  // the owner's word is over with it
-  c.drive = false, c.neutral = true, c.pass();
-  c.key(kPress);
-  CHECK(c.v().dialog.shown);
-  c.key(kBackKey);
-  c.neutral = false, c.park = true, c.pass();
-  CHECK(c.find("Units"));
-  c.key(kPress);
-  CHECK(!c.v().dialog.shown);
-  c.park = false;
-  for (int i = 0; i < 2; ++i) {
-    c.neutral = i == 0, c.drive = i == 1, c.pass();
-    CHECK(c.find("Units"));
-    c.key(kPress);
-    c.toast("Locked: put the car in Park");
-    CHECK(!c.v().dialog.shown && c.v().locked);
-  }
-  c.drive = false, c.pass();  // the gearbox says nothing: asked again
-  CHECK(c.find("Units"));
-  c.key(kPress);
-  CHECK(c.v().dialog.shown);
-  // It is in gear by the time the question is answered.
-  c.drive = true;
-  c.n->key(kPress);
-  c.pass();
-  CHECK(!c.v().dialog.shown);
 }
 
 /* Logs one job of today at `miles` from the dashboard, and goes back there. */
@@ -1083,26 +1012,6 @@ static void unknown_jobs() {
   CHECK(!strcmp(c.v().status, "Nothing due as of 12/22/2026"));
 }
 
-/* The car moves off while the backup is read: nothing is asked any more. */
-static void backup_on_the_move() {
-  Car c;
-  c.setup(60000);
-  c.press("Settings");
-  c.press("Backup");
-  c.press("Back up now");
-  CHECK(c.find("Go back to the backup"));
-  c.n->key(kPress);
-  CHECK(c.n->busy());
-  c.motion = kMoving;
-  c.tick();
-  c.n->work();
-  c.pass();
-  CHECK(!c.v().dialog.shown && c.v().home.passive);
-  c.motion = kStandingStill;
-  c.pass();
-  CHECK(!c.v().dialog.shown);
-}
-
 static void cars() {
   Car c;
   c.setup(60000);
@@ -1110,7 +1019,7 @@ static void cars() {
   c.press("Vehicles");
   c.press("Add a vehicle");
   c.yes();
-  CHECK(!strcmp(c.v().footer, "Car 2  |  Standing still") && !strcmp(c.v().odo, ""));
+  CHECK(!strcmp(c.v().footer, "Car 2") && !strcmp(c.v().odo, ""));
   c.mileage(1200);
   c.press("Settings");
   c.press("Vehicles");
@@ -1302,11 +1211,8 @@ static void automatic() {
   CHECK(!strcmp(c.v().home.odo_line, "Read from the car"));
   // Driving moves it on, and writes nothing.
   const Files before = c.disk.files;
-  c.motion = kMoving;
   for (int i = 0; i < 50; ++i) ++c.km, c.pass();
-  CHECK(c.v().home.passive && !strcmp(c.v().home.digits, "86464") && c.disk.files == before);
-  c.motion = kStandingStill;
-  c.pass();
+  CHECK(!strcmp(c.v().home.digits, "86464") && c.disk.files == before);
   // A job of today needs neither the date nor the mileage typed.
   c.press("Log a job");
   c.press("Engine oil");
@@ -1386,38 +1292,6 @@ static void automatic() {
   c.km += 10;
   c.pass();
   CHECK(!c.v().odo[0] && c.n->book().config.profiles[0].odo.mm == 139181 * kMmPerKm);
-}
-
-/* In Park nothing is asked; out of it, editing ends. */
-static void in_park() {
-  Car c;
-  c.setup(60000);
-  c.motion = kMoving;
-  c.pass();
-  c.motion = kStandingStill;
-  c.park = true;
-  c.pass();
-  c.press("Settings");
-  CHECK(c.find("Units"));
-  c.key(kPress);
-  CHECK(!c.v().dialog.shown && !strcmp(c.row("Units").value, "Kilometres"));
-  c.home();
-  c.press("Settings");
-  c.press("Backup");
-  c.press("Back up now");
-  c.toast("Backup made");
-  c.press("Go back to the backup");
-  c.yes();
-  c.toast("Backup restored");
-  c.home();
-  c.press("Log a job");
-  c.press("Engine oil");
-  c.press("Mileage then");
-  c.park = false;
-  c.pass();
-  c.toast("Editing stopped: not in Park");
-  c.at("What was done?");
-  CHECK(c.n->book().event_count() == 0);
 }
 
 /* A mileage of the car's lies between two whole miles. Confirming the number
@@ -1510,7 +1384,7 @@ static void walk() {
       else if (kind < 98)
         c.key(static_cast<Key>(kTiltLeft + (seed >> 20) % 3));
       else if ((r / 100) % 30 == 0)
-        c.motion = kMoving, c.pass(), c.motion = kStandingStill, c.pass();
+        ++c.km, c.pass(), ++c.km, c.pass();
       else if ((r / 100) % 30 == 1)
         c.n->resumed(), c.pass();
       else if ((r / 100) % 30 == 2)
@@ -1519,8 +1393,6 @@ static void walk() {
         c.km = c.km ? c.km + static_cast<int32_t>(r % 7) : static_cast<int32_t>(r % 3) * 50000;
       else if ((r / 100) % 30 < 8)
         c.km = 0;
-      else if ((r / 100) % 30 < 11)
-        c.park = !c.park, c.drive = r % 9 == 0, c.neutral = (r & 1) != 0;
       else
         c.disk.stop = -1;
       const View& v = c.v();
@@ -1566,7 +1438,7 @@ int main() {
   service_job();
   parts();
   together();
-  lock();
+  while_driving();
   unseen();
   failures();
   accent_colors();
@@ -1577,9 +1449,7 @@ int main() {
   same_number();
   feed_lost();
   no_clock();
-  not_in_park();
   unknown_jobs();
-  backup_on_the_move();
   cars();
   sections();
   compared_first();
@@ -1594,7 +1464,6 @@ int main() {
   other_car();
   date_only();
   automatic();
-  in_park();
   rounding();
   back_from_compare();
   walk();

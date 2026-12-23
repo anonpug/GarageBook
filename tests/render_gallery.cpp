@@ -65,9 +65,8 @@ struct Car {
   Store store;
   Notebook n;
   uint64_t now;
-  Motion motion;
   Reading odometer;  // the car's own
-  Car() : store(disk), n(store), now(1000), motion(kStandingStill), odometer(Reading::none()) {
+  Car() : store(disk), n(store), now(1000), odometer(Reading::none()) {
     CHECK(n.start(true));
     n.set_rows(kPanelRows);
     pass();
@@ -76,8 +75,8 @@ struct Car {
     for (int i = 0; i < 2; ++i) {
       now += 500;
       const Civil today = {2026, 12, 22};
-      n.car(kGearUnknown, odometer);
-      n.tick(now, motion, days_from_civil(today));
+      n.car(odometer);
+      n.tick(now, days_from_civil(today));
       n.view();
       n.presented();
       if (n.busy()) n.work(), n.view(), n.presented();
@@ -109,7 +108,6 @@ struct Car {
       key(kTurnRight);
     }
     key(kPress);
-    if (n.view().dialog.shown && !strcmp(n.view().dialog.title, "Is the car parked?")) key(kPress);
   }
   void home() {
     while (n.view().layout != kHomeLayout) {
@@ -236,14 +234,6 @@ static void all(const char* dir, int width, int height) {
   c.press("Read from the car");
   c.quiet();
   c.press("It matches the cluster");
-  c.motion = kMoving;
-  c.pass();
-  s.take(c.n, "home-moving");
-  c.motion = kMotionUnknown;
-  c.pass();
-  s.take(c.n, "home-locked");
-  c.motion = kStandingStill;
-  c.pass();
   c.quiet();
   c.press("Schedule");
   c.key(kTurnRight);

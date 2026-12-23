@@ -139,7 +139,7 @@ class UserLaunchTest(unittest.TestCase):
         self.page.touch()
         self.events.touch()
         self.x, self.display = xvfb()
-        self.speed, self.gear, self.odometer = 0, 1, None
+        self.speed, self.odometer = 0, None
         self.quiet = threading.Event()
         self.feeding = threading.Event()
         self.feeding.set()
@@ -162,7 +162,7 @@ class UserLaunchTest(unittest.TestCase):
             if not self.feeding.is_set():
                 continue
             n += 1
-            for name, value in (("speedActual", self.speed), ("gear", self.gear), ("odometer", self.odometer)):
+            for name, value in (("speedActual", self.speed), ("odometer", self.odometer)):
                 if value is None:
                     continue
                 temporary = self.tmp / "cds-new"
@@ -221,19 +221,16 @@ class UserLaunchTest(unittest.TestCase):
 
     def set_up(self, app):
         """The first run's page: straight to Done."""
-        app.wait(r"motion: 1")
         self.turn(4)
         self.tap(PRESS)  # Done
         if self.odometer:
             self.turn(1)
             self.tap(PRESS)  # it matches the cluster
-        if self.gear != 3:
-            self.tap(PRESS)  # it is parked
         app.wait(r"disk work took")
         self.assertTrue((self.data / "garagebook.dat").is_file())
 
     def test_a_book_is_kept_between_launches(self):
-        self.gear, self.odometer = 3, 139100  # in Park: nothing is asked
+        self.odometer = 139100
         app = self.start()
         app.wait(r"the car gives its mileage")
         self.until(lambda: any("not checked with the cluster yet" in w for w in self.widgets()),
@@ -277,22 +274,27 @@ class UserLaunchTest(unittest.TestCase):
         self.assertLessEqual({w.split("\t")[0] for w in self.widgets()}, {"title", "text", "choice", "list"})
         self.assertEqual(app.stop(), 0, app.seen[-20:])
 
-    def test_moving_locks_and_leaves_the_page(self):
+    def test_a_job_is_logged_while_driving(self):
+        self.speed, self.odometer = 57, 139100
         app = self.start()
+        app.wait(r"the car gives its mileage")
         self.set_up(app)
-        before = (self.data / "garagebook.dat").read_bytes()
-        self.speed = 57
-        app.wait(r"motion: 2")
-        self.turn(4)
-        self.tap(PRESS)
-        self.speed = 0
-        app.wait(r"motion: 1")
-        self.feeding.clear()  # the feed stops: a 0 from before does not count for long
-        app.wait(r"motion: 0", timeout=6)
-        self.assertEqual((self.data / "garagebook.dat").read_bytes(), before)
-        self.tap(BACK)
-        app.wait(r"BACK: closing", timeout=3)
-        self.assertEqual(app.stop(None), 0, app.seen[-20:])
+        time.sleep(0.3)
+        self.tap(PRESS)  # Log a job
+        self.turn(6)
+        self.tap(PRESS)  # engine oil
+        self.odometer += 1
+        time.sleep(1.5)
+        self.tap(PRESS, wait=0.8)  # Review
+        self.tap(PRESS)  # Save
+        app.wait(r"disk work took")
+        self.until(lambda: any("read from the car" in w for w in self.widgets()), f"phone: {self.widgets()}")
+        self.feeding.clear()  # the feed stops: the mileage is not the car's of now for long
+        self.until(lambda: any("read from the car" in w and "/" in w for w in self.widgets()),
+                   f"phone: {self.widgets()}", seconds=15)
+        self.assertEqual(app.stop(), 0, app.seen[-20:])
+        app = self.start("book: loaded, 1 records")
+        self.assertEqual(app.stop(), 0, app.seen[-20:])
 
     def test_a_long_back_hold_quits_from_a_page(self):
         app = self.start()
@@ -304,7 +306,6 @@ class UserLaunchTest(unittest.TestCase):
     def test_a_damaged_book_is_kept(self):
         (self.data / "garagebook.dat").write_bytes(b"GBOOK\r\n\x1a" + bytes(200))
         app = self.start("book: damaged, 0 records")
-        app.wait(r"motion: 1")
         self.until(lambda: any("needs attention" in w for w in self.widgets()), "the phone was not told")
         self.tap(BACK)
         app.wait(r"BACK: closing", timeout=3)
@@ -315,7 +316,6 @@ class UserLaunchTest(unittest.TestCase):
     def test_a_refused_page_is_sent_to_the_phone_again(self):
         """Nothing else happens in between that would bring a new page."""
         app = self.start()
-        app.wait(r"motion: 1")
         self.until(lambda: any(w.startswith("text\tCar 1") for w in self.widgets()), "no phone page")
         soft, hard = resource.prlimit(app.proc.pid, resource.RLIMIT_FSIZE)
         resource.prlimit(app.proc.pid, resource.RLIMIT_FSIZE, (0, hard))  # its writes fail now
@@ -330,7 +330,6 @@ class UserLaunchTest(unittest.TestCase):
         """The write that failed may have reached the phone: going back to the
         page from before it has to write that one again."""
         app = self.start()
-        app.wait(r"motion: 1")
         self.until(lambda: any(w.startswith("text\tCar 1") for w in self.widgets()), "no phone page")
         soft, hard = resource.prlimit(app.proc.pid, resource.RLIMIT_FSIZE)
         resource.prlimit(app.proc.pid, resource.RLIMIT_FSIZE, (0, hard))
@@ -345,7 +344,6 @@ class UserLaunchTest(unittest.TestCase):
 
     def test_it_rests_and_survives_a_lost_controller(self):
         app = self.start()
-        app.wait(r"motion: 1")
         time.sleep(0.5)
         for lost in (False, True):
             if lost:
@@ -436,7 +434,7 @@ class PackageTest(unittest.TestCase):
                 out = subprocess.run(command, check=True, capture_output=True, text=True).stdout.splitlines()
                 for line in ("app=garagebook", "bridge=1.11", "bridge-uses=show,controller,runner",
                              "bridge-optional=status,live-settings,gamepad,touch,car-data,companion",
-                             "bridge-cds=driving.speedActual,driving.odometer,driving.gear"):
+                             "bridge-cds=driving.speedActual,driving.odometer"):
                     self.assertIn(line, out)
                 self.assertEqual(asset(package, "NOTICE.txt"), (ROOT / "legal/NOTICE.txt").read_bytes())
                 data = bytearray(package.read_bytes())

@@ -3,17 +3,13 @@
  *
  *  - The knob is enough for everything: turn, press, BACK.
  *  - Nothing is written before a review the owner has seen and pressed Save on.
- *  - Editing needs the car known to stand still, and Park. Where the gearbox
- *    says nothing, or Neutral without ever having said Park (a manual one), the
- *    owner's word that it is parked does; in a gear nothing does. While the car
- *    moves only the summary shows.
+ *  - Nothing is locked while the car is driven: the owner's decision.
  *  - The disk is only touched in work(), which main.cpp calls once the screen
  *    that says so is up. "Saved" is said after the store said so. */
 #ifndef GARAGE_UI_NOTEBOOK_HPP
 #define GARAGE_UI_NOTEBOOK_HPP
 
 #include "app/car.hpp"
-#include "app/standstill.hpp"
 #include "core/book.hpp"
 #include "store/store.hpp"
 #include "ui/view.hpp"
@@ -39,10 +35,10 @@ class Notebook {
   bool start(bool load);
 
   /* Before anything else in each pass. `clock_day`: the system clock's date. */
-  void tick(uint64_t now, Motion motion, int32_t clock_day);
-  /* What the car says of itself, in each pass before tick(): its gearbox
-   * and its odometer (Reading::none() without one). */
-  void car(Gear gear, Reading odometer);
+  void tick(uint64_t now, int32_t clock_day);
+  /* What the car says of itself, in each pass before tick(): its
+   * odometer (Reading::none() without one). */
+  void car(Reading odometer);
   /* Rows that fit the screen. */
   void set_rows(unsigned visible);
   const View& view();
@@ -69,7 +65,6 @@ class Notebook {
   // For the phone's page.
   const Book& book() const { return book_; }
   Date today() const { return today_; }
-  Motion motion() const { return motion_; }
   /* Which mileage the distances come from when it is not the car's of now:
    * "86,433 mi, read from the car 12/22/2026". Empty while it is. */
   const char* mileage_of(char* out, size_t size) const;
@@ -137,7 +132,7 @@ class Notebook {
     kHistoryOfItem,
     kHistoryOfPart,
     kReload,
-    // Editing: gated
+    // Editing: not in a read-only book
     kFirstEdit,
     kLogItem,
     kLogBundle,
@@ -192,7 +187,6 @@ class Notebook {
   enum Choice { kEveryChoice, kMonthsChoice, kLeadChoice, kLeadDaysChoice };
   enum DialogId {
     kNoDialog,
-    kParkedDialog,
     kMessageDialog,
     kLeaveDialog,
     kStopTrackingDialog,
@@ -261,15 +255,13 @@ class Notebook {
   void entered(Mm mm, bool replaced);
   bool new_odometer(Mm mm, uint8_t source);
   void ask_replaced(uint32_t value, bool typed);
-  /* The gearbox says that this is not parked. */
-  bool in_gear() const { return gear_ == kInGear || (gear_ == kInNeutral && has_park_); }
   void say(uint8_t tone, const char* format, ...) __attribute__((format(printf, 3, 4)));
   void ask(DialogId id, uint32_t arg, const char* title, const char* yes, const char* format, ...)
       __attribute__((format(printf, 6, 7)));
   void answer(uint32_t button);
 
   void run(Command command, uint32_t arg);
-  bool gate(Command command, uint32_t arg);
+  bool gate(Command command);
   bool editing() const;
   uint32_t first_open(uint32_t date_row) const;
   void fill_mileage();
@@ -339,13 +331,9 @@ class Notebook {
   bool usable_;  // the book may be shown as the owner's
 
   uint64_t now_;
-  Motion motion_;
   int32_t clock_day_;
   Date today_, here_today_;  // as the active car's book allows, and as that of the car itself does
-  bool parked_;              // the owner said so, since the car last moved or was lost
-  Gear gear_;
-  bool has_park_;  // the gearbox was in Park once: it says so when it is
-  Reading live_;   // what the car says now
+  Reading live_;             // what the car says now
   bool odd_told_;
   Mm saved_odo_;  // the car's mileage on the disk
 
@@ -362,8 +350,6 @@ class Notebook {
   uint32_t dialog_arg_, dialog_focus_, dialog_buttons_;
   bool dialog_typed_;  // kReplacedDialog: the mileage was typed
   char dialog_title_[64], dialog_text_[240], dialog_yes_[24], dialog_no_[24];
-  Command held_;  // waits for "I am parked"
-  uint32_t held_arg_;
 
   char toast_[80];
   uint8_t toast_tone_;

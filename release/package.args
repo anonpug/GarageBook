@@ -3,8 +3,8 @@
 # line); `make package` adds the version, sequence, key, output, payload and
 # the notices of everything in it (--assets, which the catalog refuses here).
 # The payload is a module built with the NBT toolchain, run by NBT Manager's
-# nbt-runner. It reads three values of the car: its odometer, and the speed and
-# the gear to lock editing while it is driven. It sends the car nothing.
+# nbt-runner. It reads two values of the car: its odometer, and the speed
+# only to tell that values still come. It sends the car nothing.
 # `companion` is its read-only page in the phone app (src/app/phone.cpp).
 --app
 garagebook
@@ -17,7 +17,7 @@ show,controller,runner
 --bridge-optional
 status,live-settings,gamepad,touch,car-data,companion
 --bridge-cds
-driving.speedActual,driving.odometer,driving.gear
+driving.speedActual,driving.odometer
 --setting
 debug_log|Debug log|off|off,on
 --property
@@ -33,8 +33,6 @@ Keeps track of the parts you fitted and the distance on each one.
 --text=
 --text
 The jobs and the intervals are yours. It reads no service data from the car and recommends no intervals.
---text
-Editing works only while the car stands still. Driving shows a summary.
 --text=
 --text
 In a car only the mileage has been checked so far.
