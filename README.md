@@ -17,7 +17,7 @@
 <img src="docs/assets/schedule.png" alt="Schedule with engine oil and oil filter due soon, and a card with what is left, when it is due and when it was last done" width="960">
 
 <details>
-<summary>See more screens: a tracked item, Review, Parts, History, Settings, and the view while driving</summary>
+<summary>See more screens: a tracked item, Review, Parts, History and Settings</summary>
 
 **A tracked item** · Its last job, and the intervals you set.
 
@@ -39,10 +39,6 @@
 
 <img src="docs/assets/settings.png" alt="Settings with items to track, mileage from the car, units, date format, accent color and reminder options" width="960">
 
-**While driving** · Only the summary, with nothing to press.
-
-<img src="docs/assets/home-moving.png" alt="The dashboard while the car moves, with its buttons greyed out" width="960">
-
 </details>
 
 ## Install
@@ -54,7 +50,7 @@ GarageBook runs in [NBT Manager](https://github.com/NBTFoundry/manager) and open
 
 In a car only the mileage has been checked, on NBT Evo. See [compatibility](docs/compatibility.md) for what was checked and how.
 
-**Allow car data when NBT Manager asks.** GarageBook reads three values: the odometer, and the speed and the gear to tell that the car is parked. Without them you can look at the book but not change it.
+**Allow car data when NBT Manager asks.** GarageBook reads two values: the odometer, and the speed, only to tell that values still come from the car. Without them you enter the mileage by hand.
 
 ## Use
 
@@ -65,7 +61,7 @@ In a car only the mileage has been checked, on NBT Evo. See [compatibility](docs
 
 Turn the knob to choose and press to open. Tilt it left or right to go from one section to the next. **BACK** goes one step back, and holding it closes the app. On NBT Evo, **OPTION** switches between the dashboard and Settings.
 
-Entries can be changed only while the car stands still and is in Park. If the car reports no gear, or Neutral as a manual gearbox does, the app asks you once per stop.
+Nothing is locked while the car is driven. Keep your eyes on the road and leave entries for when you are parked.
 
 ## On your phone
 

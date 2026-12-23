@@ -7,6 +7,7 @@
 #include <time.h>
 
 #include "app/car.hpp"
+#include "app/feed.hpp"
 #include "app/phone.hpp"
 #include "app/repaint.hpp"
 #include "nbt/app/car_data.hpp"
@@ -51,28 +52,21 @@ int32_t clock_day(int32_t* minute = NULL) {
   return garage::days_from_civil(c);
 }
 
-/* What GarageBook reads of the car: the speed, the gear and the odometer. */
+/* What GarageBook reads of the car: the odometer, and the speed only to tell
+ * that values still come. */
 class Car {
  public:
-  Car()
-      : granted_(false),
-        looked_(false),
-        gear_(garage::kGearUnknown),
-        at_(0),
-        odometer_at_(0),
-        told_(garage::kMotionUnknown) {}
+  Car() : granted_(false), looked_(false), at_(0), odometer_at_(0) {}
   void start() {
     granted_ = car_.init();
-    log_info("car data %s", granted_ ? "available" : "not granted: read only, mileage by hand");
+    log_info("car data %s", granted_ ? "available" : "not granted: mileage by hand");
   }
   void look(uint64_t now) {
     if (!granted_ || (looked_ && now - at_ < kSpeedMs)) return;
     char value[201];
     uint64_t sequence = 0;
     if (car_.read("driving.speedActual", value, sizeof(value), &sequence))
-      still_.sample(value, sequence, now);
-    gear_ = car_.read("driving.gear", value, sizeof(value), NULL) ? garage::parse_gear(value)
-                                                                  : garage::kGearUnknown;
+      feed_.sample(value, sequence, now);
     const bool known = odometer_.reading().known;
     if (!known || now - odometer_at_ >= kOdometerMs) {
       odometer_at_ = now;
@@ -83,30 +77,20 @@ class Car {
     looked_ = true;
     at_ = now;
   }
-  garage::Motion motion(uint64_t now) {
-    const garage::Motion m = still_.motion(now);
-    if (m != told_) nbt::app::log_debug("motion: %d", static_cast<int>(m));
-    told_ = m;
-    return m;
-  }
-  garage::Gear gear() const { return gear_; }
   garage::Reading odometer(uint64_t now) const {
-    return still_.silent(now) ? garage::Reading::none() : odometer_.reading();
+    return feed_.silent(now) ? garage::Reading::none() : odometer_.reading();
   }
   void forget() {
-    still_.forget();
+    feed_.forget();
     odometer_.forget();
-    gear_ = garage::kGearUnknown;
   }
 
  private:
   nbt::app::CarData car_;
-  garage::Standstill still_;
+  garage::Feed feed_;
   garage::Odometer odometer_;
   bool granted_, looked_;
-  garage::Gear gear_;
   uint64_t at_, odometer_at_;
-  garage::Motion told_;
 };
 
 /* False for a move GarageBook has no use for. */
@@ -165,7 +149,7 @@ class App {
       phone_on_ = phone_.start();
       log_info("phone page %s", phone_on_ ? "on" : "off");
     }
-    book_.tick(monotonic_ms(), garage::kMotionUnknown, clock_day());
+    book_.tick(monotonic_ms(), clock_day());
     return true;
   }
   /* Draws what the book shows now. */
@@ -249,10 +233,10 @@ int App::run() {
 
     window_.poll(now);
     car_.look(now);
-    book_.car(car_.gear(), car_.odometer(now));
+    book_.car(car_.odometer(now));
     int32_t minute;
     const int32_t today = clock_day(&minute);
-    book_.tick(now, car_.motion(now), today);
+    book_.tick(now, today);
     bool input_came = false;
     const uint32_t epoch = book_.epoch();
     for (nbt::ui::NavEvent event; window_.next(now, &event);) {

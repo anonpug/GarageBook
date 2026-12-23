@@ -80,7 +80,7 @@ struct View {
   int8_t section;  // the tab of what is shown; -1: none
   char footer[96];
   char keys[64];
-  bool locked;
+  bool locked;  // the book is read only
 
   uint32_t row_total, row_first, row_count, focus;
   ViewRow rows[kViewRows];
@@ -98,7 +98,6 @@ struct View {
     char last[3][56];
     char buttons[kHomeButtons][20];
     bool enabled[kHomeButtons];
-    bool passive;  // nothing to press: the car moves
   } home;
 
   struct {

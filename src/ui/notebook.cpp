@@ -25,13 +25,9 @@ Notebook::Notebook(Store& store)
       loaded_(kFirstRun),
       usable_(false),
       now_(0),
-      motion_(kMotionUnknown),
       clock_day_(0),
       today_(Date::none()),
       here_today_(Date::none()),
-      parked_(false),
-      gear_(kGearUnknown),
-      has_park_(false),
       live_(Reading::none()),
       odd_told_(false),
       saved_odo_(-1),
@@ -48,8 +44,6 @@ Notebook::Notebook(Store& store)
       dialog_focus_(0),
       dialog_buttons_(0),
       dialog_typed_(false),
-      held_(kNoCommand),
-      held_arg_(0),
       toast_tone_(kPlain),
       toast_until_(0),
       pending_(kNothing),
@@ -102,18 +96,7 @@ void Notebook::saved_mileage() {
   saved_odo_ = p.odo.known ? p.odo.mm : -1;
 }
 
-void Notebook::car(Gear gear, Reading odometer) {
-  if (gear == kInPark && motion_ == kStandingStill) has_park_ = true;
-  if (gear != gear_) {
-    gear_ = gear;
-    changed(false);
-    if (in_gear()) parked_ = false;
-    if (gear != kInPark && !parked_ && pending_ == kNothing && motion_ == kStandingStill &&
-        (editing() || dialog_ != kNoDialog)) {
-      stop_editing();
-      say(kWarn, "Editing stopped: %s", has_park_ ? "not in Park" : "not parked");
-    }
-  }
+void Notebook::car(Reading odometer) {
   if (!store_.writable()) odometer = Reading::none();  // the book cannot take it
   const bool given = odometer.known != live_.known, moved = odometer.mm != live_.mm;
   live_ = odometer;
@@ -321,7 +304,7 @@ void Notebook::ask(DialogId id, uint32_t arg, const char* title, const char* yes
   changed(true);
 }
 
-void Notebook::tick(uint64_t now, Motion motion, int32_t clock_day) {
+void Notebook::tick(uint64_t now, int32_t clock_day) {
   now_ = now;
   if (toast_[0] && now >= toast_until_) {
     toast_[0] = 0;
@@ -334,24 +317,9 @@ void Notebook::tick(uint64_t now, Motion motion, int32_t clock_day) {
     if (before.known != today_.known || before.day != today_.day) ++data_revision_;
     changed(false);
   }
-  if (motion == motion_) return;
-  motion_ = motion;
-  changed(false);
-  if (motion == kStandingStill) return;
-  const bool was = editing() || dialog_ != kNoDialog;
-  parked_ = false;
-  if (pending_ == kNothing) stop_editing();
-  if (motion == kMoving && depth_ > 1 && usable_) {
-    cut(1);
-    top().focus = 0;
-  }
-  if (was)
-    say(kWarn, motion == kMoving ? "Editing stopped: the car is moving"
-                                 : "Editing stopped: no speed from the car");
 }
 
 void Notebook::resumed() {
-  parked_ = false;
   if (pending_ == kNothing) stop_editing();
   changed(true);
 }
@@ -368,7 +336,6 @@ bool Notebook::editing() const {
 }
 
 void Notebook::stop_editing() {
-  held_ = kNoCommand;
   if (dialog_ != kNoDialog) {
     dialog_ = kNoDialog;
     changed(true);
@@ -413,7 +380,7 @@ void Notebook::open_section(unsigned section) {
 }
 
 void Notebook::tap(uint32_t slot) {
-  if (pending_ != kNothing || motion_ == kMoving) return;
+  if (pending_ != kNothing) return;
   view();
   if (slot >= kTabSlot && dialog_ == kNoDialog) {
     if (slot - kTabSlot >= kTabs || depth_ < 2 || view_.section < 0 || editing() ||
@@ -441,10 +408,6 @@ void Notebook::tap(uint32_t slot) {
 
 void Notebook::key(Key key) {
   if (pending_ != kNothing || !depth_) return;
-  if (motion_ == kMoving && usable_) {  // the summary only
-    if (key == kBackKey) closing_ = true;
-    return;
-  }
   view();
   if (key ==
       kOptionKey) {  // between the dashboard and the settings; never out of something half entered
@@ -524,7 +487,7 @@ void Notebook::key(Key key) {
   }
 }
 
-bool Notebook::gate(Command command, uint32_t arg) {
+bool Notebook::gate(Command command) {
   if (command < kFirstEdit) return true;
   const bool repair =
       command == kUsePreviousCopy || command == kStartNew || command == kUseBackupInstead;
@@ -533,21 +496,7 @@ bool Notebook::gate(Command command, uint32_t arg) {
         loaded_ == kUsePrevious ? "Read only until the book is repaired: Settings" : "Read only");
     return false;
   }
-  if (motion_ != kStandingStill) {
-    say(kWarn, motion_ == kMoving ? "Locked: the car is moving" : "Locked: no speed from the car");
-    return false;
-  }
-  if (in_gear()) {
-    say(kWarn, has_park_ ? "Locked: put the car in Park" : "Locked: a gear is engaged");
-    return false;
-  }
-  if (parked_ || gear_ == kInPark) return true;
-  held_ = command;
-  held_arg_ = arg;
-  ask(kParkedDialog, 0, "Is the car parked?", "It is parked",
-      "GarageBook can only be edited in a parked car.");
-  dialog_focus_ = 1;
-  return false;
+  return true;
 }
 
 void Notebook::answer(uint32_t button) {
@@ -565,14 +514,6 @@ void Notebook::answer(uint32_t button) {
     } else if (to_mm(static_cast<int32_t>(arg), unit(), &mm)) {
       entered(mm, yes);
     }
-    return;
-  }
-  if (id == kParkedDialog) {
-    const Command command = held_;
-    held_ = kNoCommand;
-    if (!yes) return;
-    parked_ = true;
-    run(command, held_arg_);
     return;
   }
   if (!yes) {
@@ -673,7 +614,7 @@ static T next_of(T value, unsigned count) {
 }
 
 void Notebook::run(Command command, uint32_t arg) {
-  if (!gate(command, arg)) return;
+  if (!gate(command)) return;
   const uint8_t car = book_.config.active;
   Settings& set = book_.config.settings;
   Schedule* schedule =
@@ -1342,8 +1283,6 @@ void Notebook::work() {
       say(kBad, l == kFirstRun ? "There is no backup" : "The backup cannot be read");
       return;
     }
-    if (motion_ != kStandingStill || !(parked_ || gear_ == kInPark))
-      return;  // the car moved off meanwhile
     ask(kRestoreDialog, 0, "Go back to the backup?", "Replace the book",
         "The backup has %u records, the book now %u. What was added since the backup is lost from "
         "the book.",

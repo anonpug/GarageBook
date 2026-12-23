@@ -175,19 +175,8 @@ void Notebook::build() {
   v.section = static_cast<int8_t>(depth_ > 1 ? section_of(stack_[1].page) : -1);
   fmt_reading(book_.config.profiles[book_.config.active].odo, unit(), v.odo, sizeof(v.odo));
   if (!book_.config.profiles[book_.config.active].odo.known) v.odo[0] = 0;
-  v.locked = motion_ != kStandingStill || !store_.writable() || in_gear();
-  char where[48];
-  if (motion_ == kMoving)
-    PUT(where, "Car is moving");
-  else if (!store_.writable())
-    PUT(where, "Read only");
-  else if (motion_ == kMotionUnknown)
-    PUT(where, "No car speed: read only");
-  else if (in_gear())
-    PUT(where, "%s", has_park_ ? "Not in Park: read only" : "In gear: read only");
-  else
-    PUT(where, "%s", gear_ == kInPark ? "In Park" : "Standing still");
-  PUT(v.footer, "Car %u  |  %s", book_.config.active + 1u, where);
+  v.locked = !store_.writable();
+  PUT(v.footer, "Car %u%s", book_.config.active + 1u, v.locked ? "  |  Read only" : "");
   PUT(v.keys, "%s",
       on_section() ? "Tilt: next page  |  BACK: dashboard" : "Turn to choose  |  Press  |  BACK");
   focus_command_ = kNoCommand;
@@ -474,7 +463,7 @@ void Notebook::build_home() {
 
   if (car.odo.known) PUT(v.home.digits, "%d", static_cast<int>(to_units(car.odo.mm, unit())));
   if (unchecked()) {
-    PUT(v.home.odo_line, "%s", motion_ == kMoving ? "Not checked yet" : "Press to check it");
+    PUT(v.home.odo_line, "Press to check it");
   } else if (car.odo.known) {
     char day[24];
     date_text(car.odo_date, day, sizeof(day));
@@ -524,15 +513,14 @@ void Notebook::build_home() {
                               {"Parts", kParts},
                               {"History", kHistory},
                               {"Settings", kSettings}};
-  v.home.passive = motion_ == kMoving;
   for (unsigned i = 0; i < kHomeButtons; ++i) {
     PUT(v.home.buttons[i], "%s", kButtons[i].name);
-    v.home.enabled[i] = !v.home.passive;
+    v.home.enabled[i] = true;
   }
 #if defined(__QNXNTO__) && defined(__X86__)
   PUT(v.keys, "BACK: CLOSE");  // the original NBT keeps OPTION for iDrive
 #else
-  PUT(v.keys, "%s", v.home.passive ? "BACK: CLOSE" : "OPTION: SETTINGS");
+  PUT(v.keys, "OPTION: SETTINGS");
 #endif
   if (on_job) {
     uint32_t i = 0;
@@ -547,7 +535,6 @@ void Notebook::build_home() {
     f.on_arg = home_items_[at - kFirstJobSlot];
     f.on_focus = at;
   }
-  if (v.home.passive) return;
   if (at >= kFirstJobSlot) {
     focus_command_ = kGoItem;
     focus_arg_ = home_items_[at - kFirstJobSlot];
@@ -1353,7 +1340,6 @@ void Notebook::page_help(Rows& r) {
       {"Mileage", "Read from the car's odometer, or by hand if it gives none"},
       {"Your entries only", "The jobs are yours: no service data is read from the car"},
       {"No recommendations", "Intervals are the ones you set"},
-      {"Editing", "Only with the car standing still and parked"},
       {"Unknown", "A date or mileage nobody entered, never a zero"},
       {"Records", "Corrected or voided, never deleted"},
       {"Reminders", "Shown in the app; nothing pops up while you drive"},

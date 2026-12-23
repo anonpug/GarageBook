@@ -7,7 +7,7 @@ GarageBook is C++11 without exceptions, on the [NBT App SDK](https://github.com/
 | `src/core` | The book: dates, distances, records, due rules, file format. No screen, disk or clock |
 | `src/store` | Saving, loading and repair |
 | `src/ui` | What each page shows and does, and the drawing |
-| `src/app`, `src/main.cpp` | The program: speed, phone page, main loop |
+| `src/app`, `src/main.cpp` | The program: car data, phone page, main loop |
 | `tests`, `tools` | Tests, screenshots, icon and notices |
 
 ## Build

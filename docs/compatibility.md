@@ -20,7 +20,7 @@ GarageBook has run in one car, its author's with NBT Evo, where only the mileage
 | --- | --- | --- |
 | Screen and controller | To show the app and use the knob | It cannot run |
 | Car data: `driving.odometer` | The mileage | You enter it by hand |
-| Car data: `driving.speedActual`, `driving.gear` | To tell that the car stands still and is in Park | Without a speed the book is read only. Without a gear the app asks if the car is parked |
+| Car data: `driving.speedActual` | Only to tell that values still come from the car | The last mileage may count as the current one for longer |
 | Phone screen | The page in the phone app | No phone page |
 | Status, settings, gamepad, touch | Heartbeat text, the debug log setting, other inputs | The rest works |
 
@@ -34,7 +34,7 @@ So far only the mileage, on 22 December 2026 with 0.1.0-beta.1. The rest of this
 | --- | --- | --- |
 | First start, and comparing the mileage | Passed | Not yet |
 | Mileage from `driving.odometer`, whole kilometres | Passed with made-up values | Matches the cluster exactly, in miles (0.1.0-beta.1) |
-| Lock from `driving.speedActual` and `driving.gear` | Passed with made-up values | Not yet |
+| Logging a job while the car is driven | Passed with made-up values | Not yet |
 | Logging a job, saving and opening the book again | Passed | Not yet |
 | Update from 0.1.0-beta.1, beta.2 and beta.3 | Passed with books made by those versions' code | Not yet |
 | Phone page | Passed on a computer | Not yet |
@@ -45,7 +45,7 @@ So far only the mileage, on 22 December 2026 with 0.1.0-beta.1. The rest of this
 
 - **The odometer is read as whole kilometres.** NBT Manager lists `driving.odometer` without a unit. Three other projects agree on kilometres: [BMWConnectedAnalysis](https://github.com/BimmerGestalt/BMWConnectedAnalysis/blob/main/docs/cds.md), NBTFoundry's [nf-ha-bridge](https://github.com/NBTFoundry/nf-ha-bridge) and a [gauge app](https://github.com/MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2) that was checked in an EntryNav2 car. In the author's NBT Evo car GarageBook's mileage matches the cluster exactly, in miles. Other cars have not been checked, so it asks you to compare its mileage with the cluster and works nothing out from it until you say that they match. In miles the two can differ by 1.
 - **An odd value is not taken.** GarageBook uses a total only when two readings in a row agree, and ignores 0 and anything above 2,000,000 km. The car's total then replaces one entered by hand. A total that does not follow from the last one is not taken until you compare it with the cluster: one that fell, or one that rose by more than 2,500 km a day or 50,000 km at once. Saved records never change. If the book has mileages, the app also asks if the odometer was replaced. If it was, distances from older records show as unknown, or as "At least" for a part.
-- **Parked means standing still and in Park.** Standing still is NBT Manager's own rule: a fresh speed of 0 within the last 3 seconds. Gear 3 is taken as Park, 1 as Neutral, 2 as Reverse and 4 to 14 as Drive, from the same projects. Reverse and Drive always lock editing. So does Neutral once the car has been in Park while GarageBook is open. In Neutral before that, which may be a manual gearbox, or when no gear is given, the app asks you to confirm once per stop that the car is parked.
+- **Nothing is locked while the car is driven.** Every page works at any speed and in any gear. The app does not look at the gear.
 - **The car's mileage is live only while it can be read.** NBT Manager passes on changes only, so an unchanged total is still right. After five looks in a row that confirmed no total, or when the speed that comes every second has stopped for 10 seconds, the last mileage stays with its date and is not filled into new jobs. The dashboard, the schedule, the parts and the phone page then say which mileage they were worked out from.
 - **A record without a date or mileage** can leave it open which job was the last. A record with neither counts as older than those written after it. One with only a date and one with only a mileage cannot be compared at all. Of two on the same day, one without a mileage, only the distance is in doubt. The app then says that the last job is not certain instead of saying that it is due.
 - **The date is the head unit's clock.** It is not used when it is earlier than this version or than a date already in the active car's book. Due dates then show as unknown.

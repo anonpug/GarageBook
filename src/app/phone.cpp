@@ -50,7 +50,6 @@ Phone::Phone()
       minute_(-1),
       car_(0),
       revision_(0),
-      motion_(kMotionUnknown),
       at_(0) {}
 
 bool Phone::update(Notebook& book, uint64_t now, int32_t clock_minute) {
@@ -73,16 +72,13 @@ bool Phone::update(Notebook& book, uint64_t now, int32_t clock_minute) {
     first_ = 0;
     changed_ = true;
   }
-  if (clock_minute != minute_ || book.data_revision() != revision_ ||
-      (view_ == kStatus && book.motion() != motion_))
-    changed_ = true;
+  if (clock_minute != minute_ || book.data_revision() != revision_) changed_ = true;
   // After refusals in a row less often: every 1, 2, 4... up to 32 seconds.
   if (!changed_ || (written_ && now - at_ < (uint64_t(1000) << std::min(failed_, 5u)))) return true;
   written_ = true;
   minute_ = clock_minute;
   at_ = now;
   revision_ = book.data_revision();
-  motion_ = book.motion();
   if (!build(book)) {  // the list got shorter: from its start again
     first_ = 0;
     build(book);
@@ -279,9 +275,6 @@ void Phone::status(Notebook& n) {
   snprintf(text, sizeof(text), "%u of %u records", static_cast<unsigned>(n.book().event_count()),
            static_cast<unsigned>(kMaxEvents));
   page_.text(text);
-  page_.text(n.motion() == kMoving          ? "The car is moving: the car shows the summary only."
-             : n.motion() == kStandingStill ? "The car is standing still."
-                                            : "No speed from the car.");
   const Settings& set = n.book().config.settings;
   char lead[32];
   if (set.reminders)
@@ -291,7 +284,7 @@ void Phone::status(Notebook& n) {
   else
     snprintf(text, sizeof(text), "Soon before due is off.");
   page_.text(text);
-  page_.text("This page only shows the book. Changes are made in the parked car.");
+  page_.text("This page only shows the book. Changes are made in the car.");
   page_.text("It is kept up to date while GarageBook is open in the car.");
 }
 

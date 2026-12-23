@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "app/car.hpp"
-#include "app/standstill.hpp"
+#include "app/feed.hpp"
 #include "app/today.hpp"
 #include "beta1_jobs.hpp"
 #include "beta3_book.hpp"
@@ -454,28 +454,26 @@ static void files() {
 }
 
 static void car() {
-  // G20: standing still is only a new 0, for three seconds.
-  Standstill s;
+  // G20: a speed that no longer comes says that the values are from before.
+  Feed s;
   const char *zero = "{\"speedActual\":0}", *fast = "{\"speedActual\":12}",
              *none = "{\"speedActual\":-1}";
-  CHECK(s.motion(0) == kMotionUnknown);
+  CHECK(!s.silent(1000000));  // never heard: nothing is said of the other values
   s.sample(zero, 7, 1000);
-  CHECK(s.motion(1000) == kMotionUnknown);  // may be from before
+  CHECK(!s.silent(1000000));  // may be from before
   s.sample(zero, 8, 2000);
-  CHECK(s.motion(2000) == kStandingStill && s.motion(5000) == kStandingStill &&
-        s.motion(5001) == kMotionUnknown);
-  s.sample(none, 9, 2500);
-  CHECK(s.motion(2500) == kStandingStill);
-  s.sample(zero, 9, 4000);  // the same sequence is nothing new
-  CHECK(s.motion(5001) == kMotionUnknown);
-  s.sample(fast, 10, 6000);
-  CHECK(s.motion(6000) == kMoving);
-  s.sample(NULL, 0, 6100);
-  s.sample(zero, 11, 7000);
-  CHECK(s.motion(7000) == kStandingStill);
+  CHECK(!s.silent(12000) && s.silent(12001));
+  s.sample(fast, 9, 12000);  // driving or not
+  CHECK(!s.silent(22000) && s.silent(22001));
+  s.sample(fast, 9, 20000);  // the same sequence is nothing new
+  s.sample(none, 10, 20000);
+  s.sample(NULL, 0, 20000);
+  CHECK(s.silent(22001));
+  s.sample(zero, 11, 30000);
+  CHECK(!s.silent(40000));
   s.forget();
-  s.sample(zero, 11, 7100);
-  CHECK(s.motion(7100) == kMotionUnknown);
+  s.sample(zero, 11, 40100);
+  CHECK(!s.silent(1000000));
   static const char* const bad[] = {"",
                                     "{\"speedActual\":}",
                                     "{\"speedActual\":00}",
@@ -485,9 +483,7 @@ static void car() {
                                     "{\"speedActual\":99999999999}",
                                     "{\"speedActual\": 0}",
                                     "{\"speedDisplayed\":0}"};
-  unsigned speed;
-  for (unsigned i = 0; i < sizeof(bad) / sizeof(*bad); ++i)
-    CHECK(!Standstill::parse(bad[i], &speed));
+  for (unsigned i = 0; i < sizeof(bad) / sizeof(*bad); ++i) CHECK(!Feed::speed(bad[i]));
 
   // The odometer: whole kilometres, taken when two looks agree.
   Odometer o;
@@ -543,14 +539,6 @@ static void car() {
   }
   o.forget();
   CHECK(!o.reading().known);
-  CHECK(parse_gear("{\"gear\":3}") == kInPark && parse_gear("{\"gear\":2}") == kInGear &&
-        parse_gear("{\"gear\":1}") == kInNeutral && parse_gear("{\"gear\":5}") == kInGear &&
-        parse_gear(NULL) == kGearUnknown && parse_gear("{\"gear\":30}") == kGearUnknown &&
-        parse_gear("{\"gear\":15}") == kGearUnknown);
-  s.forget();
-  CHECK(!s.silent(1000000));  // never heard: nothing is said of the other values
-  s.sample(zero, 1, 1000), s.sample(zero, 2, 2000);
-  CHECK(!s.silent(12000) && s.silent(12001));
   Book m;
   const Date now = Date::at(ymd(2026, 12, 22));
   CHECK(m.init() && m.confirm_odometer(mi(60000), Date::none()));

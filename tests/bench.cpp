@@ -106,7 +106,7 @@ int main() {
   struct Pass {
     static double run(Notebook& n, uint64_t* clock, int32_t day) {
       const double start = ms();
-      n.tick(*clock += 500, kStandingStill, day);
+      n.tick(*clock += 500, day);
       n.view();
       const double took = ms() - start;
       n.presented();

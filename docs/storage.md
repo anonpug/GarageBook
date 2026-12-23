@@ -18,7 +18,7 @@ GarageBook keeps the whole book in one file in the private data folder NBT Manag
 
 If a step fails, the app says that nothing was saved, goes back to the book as it was, and keeps your entries on the review page. If the power goes between steps 2 and 3, the next start uses the previous file.
 
-Records are saved at once. Settings and intervals are saved when you leave the page, after 5 seconds without input, and when the app closes. A mileage read from the car is saved with the next of these, and when the app closes. It is not written while you drive, and the car gives it again at the next start.
+Records are saved at once. Settings and intervals are saved when you leave the page, after 5 seconds without input, and when the app closes. A mileage read from the car is saved with the next of these, and when the app closes. A new mileage alone is not written before that, and the car gives it again at the next start.
 
 ## A file that cannot be read
 

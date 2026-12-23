@@ -340,7 +340,7 @@ uint32_t tone_color(uint8_t tone, uint32_t accent, uint32_t plain) {
 /* The mileage as the cluster shows it: a drum for each digit. */
 void draw_odometer(Canvas& c, const View& v, uint32_t accent) {
   const Fonts& f = c.fonts;
-  const bool focus = !v.home.passive && v.focus == kOdometerSlot;
+  const bool focus = v.focus == kOdometerSlot;
   c.outlined(kOdometer, kPanel, focus ? kCyan : kStroke, focus ? 3 : 2);
   c.text(842, 82, 382, "ODOMETER", kGrey, f.line, kLeft);
   const int count = static_cast<int>(strlen(v.home.digits)), step = 44, y = 101;
@@ -376,7 +376,7 @@ void draw_home(Canvas& c, const View& v, uint32_t accent) {
     const ViewJob& j = v.home.jobs[i];
     const Box b = home_job(i);
     const uint32_t color = tone_color(j.tone, accent, kWhite);
-    if (!v.home.passive && v.focus == kFirstJobSlot + i) c.outlined(b, kField, kCyan, 3);
+    if (v.focus == kFirstJobSlot + i) c.outlined(b, kField, kCyan, 3);
     c.icon(62, b.y + 29, 32, j.icon, j.used < 0 ? kGrey : color);
     // The state takes the room the name leaves.
     const int from = c.fit.px(112), edge = c.fit.px(780), gap = c.fit.px(16);
@@ -399,8 +399,8 @@ void draw_home(Canvas& c, const View& v, uint32_t accent) {
   c.text_px(from + day, 331, c.fit.px(1224) - from - day, v.home.last[2], kGrey, f.line, kRight);
 
   for (unsigned i = 0; i < kHomeButtons; ++i)
-    c.button(home_button(i), v.home.buttons[i], !v.home.passive && i == v.focus, v.home.enabled[i],
-             i || v.home.passive ? kStroke : accent);
+    c.button(home_button(i), v.home.buttons[i], i == v.focus, v.home.enabled[i],
+             i ? kStroke : accent);
 }
 
 void draw_frame(Canvas& c, const View& v, uint32_t accent) {
@@ -639,11 +639,11 @@ int Painter::hit(const View& v, int width, int height, int px, int py) {
     return -1;
   }
   if (v.layout == kHomeLayout) {
-    for (unsigned i = 0; i < kHomeButtons && !v.home.passive; ++i)
+    for (unsigned i = 0; i < kHomeButtons; ++i)
       if (home_button(i).has(x, y)) return static_cast<int>(i);
-    for (unsigned i = 0; i < v.home.job_count && !v.home.passive; ++i)
+    for (unsigned i = 0; i < v.home.job_count; ++i)
       if (home_job(i).has(x, y)) return static_cast<int>(kFirstJobSlot + i);
-    if (!v.home.passive && kOdometer.has(x, y)) return static_cast<int>(kOdometerSlot);
+    if (kOdometer.has(x, y)) return static_cast<int>(kOdometerSlot);
     return -1;
   }
   for (unsigned i = 0; i < kTabs && v.section >= 0; ++i)

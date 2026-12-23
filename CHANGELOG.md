@@ -26,12 +26,12 @@ Since 0.1.0-beta.2:
 - A record without a date or mileage no longer makes an older job count as the last one.
 - A part's distance is not counted twice when its records overlap, and the record to check is named.
 - The dashboard says how many jobs are unknown and no longer says "Nothing due" over them.
-- Once the car has been in Park, any other gear locks editing.
 - The phone page names the car and the time on every page, and is sent again after a failed write.
 - The package carries the license notices, and `make package` names the head unit it is for.
 
 Since 0.1.0-beta.3:
 
+- Nothing is locked while the car is driven any more, and the app no longer asks if the car is parked. It no longer reads the gear.
 - A mileage that comes and goes no longer keeps an old total alive as the car's own.
 - The dashboard, schedule, parts and phone page say which mileage they were worked out from when the car gives none.
 - Two jobs on one day, one without a mileage, no longer make a job look overdue for certain.

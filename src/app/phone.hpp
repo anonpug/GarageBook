@@ -43,7 +43,6 @@ class Phone {
   int32_t minute_;
   uint8_t car_;
   uint32_t revision_;
-  Motion motion_;
   uint64_t at_;
 };
 

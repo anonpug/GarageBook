@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
-/* The two other things GarageBook reads from iDrive's car data, beside the
- * speed (standstill.hpp).
+/* The car's mileage, from iDrive's car data. Beside it only the speed is read,
+ * to tell that values still come (feed.hpp).
  *
  * driving.odometer, {"odometer":<n>}: the total in whole kilometres, whatever
- * unit the car shows. driving.gear, {"gear":<n>}: 1 is Neutral, 2 Reverse, 3
- * Park, from 4 on Drive. NBT Manager lists
- * both without a unit or meaning; these are what other projects found in cars
- * (docs/compatibility.md). */
+ * unit the car shows. NBT Manager lists it without a unit; this is what other
+ * projects found in cars (docs/compatibility.md). */
 #ifndef GARAGE_APP_CAR_HPP
 #define GARAGE_APP_CAR_HPP
 
@@ -32,17 +30,6 @@ inline bool parse_car_number(const char* value, const char* key, uint32_t* out) 
   if (p[0] != '}' || p[1]) return false;
   *out = static_cast<uint32_t>(v);
   return true;
-}
-
-/* What the gearbox says: nothing usable, Park, Neutral (where a manual one
- * stands, too), or a gear to drive in. */
-enum Gear { kGearUnknown, kInPark, kInNeutral, kInGear };
-inline Gear parse_gear(const char* value) {
-  uint32_t gear;
-  if (!value || !parse_car_number(value, "gear", &gear) || !gear || gear > 14) return kGearUnknown;
-  return gear == 3   ? kInPark
-         : gear == 1 ? kInNeutral
-                     : kInGear;  // 15 is said for a moment while shifting
 }
 
 /* A total counts once two looks in a row agree on it: a single odd value while

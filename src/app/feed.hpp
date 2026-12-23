@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: MPL-2.0
+/* Whether iDrive still gives values. Its speed is published with a sequence
+ * number about once a second, driving or not, so a speed that no longer comes
+ * says that the odometer left behind is from before, too. The speed itself is
+ * used for nothing, and nothing is locked while the car is driven. */
+#ifndef GARAGE_APP_FEED_HPP
+#define GARAGE_APP_FEED_HPP
+
+#include <stdint.h>
+#include <string.h>
+
+namespace garage {
+
+class Feed {
+ public:
+  static const uint64_t kSilentMs = 10000;
+  Feed() : sequence_(0), at_(0), sequenced_(false), known_(false) {}
+
+  /* One look at the feed: `value` is NULL when nothing could be read. */
+  void sample(const char* value, uint64_t sequence, uint64_t now) {
+    if (!value) return;
+    const bool fresh = sequenced_ && sequence != sequence_;
+    sequenced_ = true;
+    sequence_ = sequence;
+    if (!fresh || !speed(value)) return;  // left from before, or iDrive's "unknown"
+    known_ = true;
+    at_ = now;
+  }
+  /* The feed was heard, and has been silent for a while: iDrive has stopped
+   * giving values, and those left behind are from before. False when no speed
+   * ever came, which says nothing about the others. */
+  bool silent(uint64_t now) const { return known_ && now >= at_ && now - at_ > kSilentMs; }
+  /* The application stood aside: nothing seen before counts any more. */
+  void forget() { *this = Feed(); }
+
+  /* {"speedActual":<0-65535>} and nothing else. */
+  static bool speed(const char* value) {
+    static const char kKey[] = "{\"speedActual\":";
+    if (strncmp(value, kKey, sizeof(kKey) - 1)) return false;
+    const char* p = value + sizeof(kKey) - 1;
+    if (*p < '0' || *p > '9' || (*p == '0' && p[1] != '}')) return false;
+    unsigned v = 0;
+    for (; *p >= '0' && *p <= '9'; ++p) {
+      v = v * 10 + static_cast<unsigned>(*p - '0');
+      if (v > 65535) return false;
+    }
+    return p[0] == '}' && !p[1];
+  }
+
+ private:
+  uint64_t sequence_, at_;
+  bool sequenced_, known_;
+};
+
+}  // namespace garage
+
+#endif
