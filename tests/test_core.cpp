@@ -175,10 +175,10 @@ static void due_reference() {
     const bool lead = b.config.settings.reminders;
     if (s->every) {
       const Reading r = b.config.profiles[0].odo;
-      if (!e.odo.known || !r.known || r.mm < e.odo.mm)
+      if (!e.odo.known || !r.known || r.mm + kSameMm < e.odo.mm)
         unknown = true;
       else {
-        const Mm gone = r.mm - e.odo.mm;
+        const Mm gone = r.mm > e.odo.mm ? r.mm - e.odo.mm : 0;
         over |= gone > s->every, now |= gone == s->every;
         soon |= lead && gone < s->every && s->every - gone <= b.config.settings.lead;
       }

@@ -367,10 +367,10 @@ bool Book::has_mileages() const {
 bool Book::driven_since(uint32_t index, Mm* out) const {
   const Event& e = events_[index];
   const Reading then = usable(index), now = config.profiles[e.profile].odo;
-  if (!then.known || !now.known || now.mm < then.mm ||
+  if (!then.known || !now.known || now.mm + kSameMm < then.mm ||
       odometer_at(index) != odometer_now(e.profile))
     return false;
-  *out = now.mm - then.mm;
+  *out = std::max<Mm>(now.mm - then.mm, 0);
   return true;
 }
 
@@ -477,10 +477,11 @@ DueInfo Book::due(const Schedule& s, Date today) const {
       d.has_due_at = !d.uncompared && !d.replaced;
       if (d.has_due_at) d.due_at = d.base->odo.mm + s.every;
     }
-    // A mileage below the job's own says one of the two is wrong.
-    if (d.has_due_at && now.known && now.mm >= d.base->odo.mm) {
+    // A mileage below the job's own says one of the two is wrong, unless they
+    // are the same one, rounded.
+    if (d.has_due_at && now.known && now.mm + kSameMm >= d.base->odo.mm) {
       d.has_distance = true;
-      d.left = d.due_at - now.mm;
+      d.left = d.due_at - std::max(now.mm, d.base->odo.mm);
       const Status st = d.left < 0       ? kOverdue
                         : d.left == 0    ? kDueNow
                         : d.left <= lead ? kSoon
