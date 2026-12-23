@@ -1420,6 +1420,66 @@ static void in_park() {
   CHECK(c.n->book().event_count() == 0);
 }
 
+/* A mileage of the car's lies between two whole miles. Confirming the number
+ * that is shown keeps it: nothing got lower, and nothing is asked. */
+static void rounding() {
+  Car c;
+  c.km = 139099;  // 86,432.1 mi
+  c.pass();
+  c.setup(0);
+  c.press("Schedule");
+  c.press("Engine oil");
+  c.press("Every distance");
+  c.press("5,000 mi");
+  c.home();
+  log_job(c, "Engine oil", 0);
+  CHECK(!strcmp(c.v().home.jobs[0].left, "5,000 mi left"));
+  c.press("Odometer");
+  c.press("Read from the car");
+  c.press("Enter it by hand");
+  while (c.v().picker.button < 0) c.key(kPress);
+  CHECK(c.shown() == 86432);
+  c.key(kPress);
+  CHECK(!c.v().dialog.shown);
+  c.at("Mileage");
+  CHECK(c.n->book().config.profiles[0].odo.mm == 139099 * kMmPerKm);
+  c.home();
+  CHECK(!strcmp(c.v().home.jobs[0].left, "5,000 mi left"));
+  // The same in a record: its date is corrected, its mileage only looked at.
+  c.press("History");
+  c.press("Engine oil");
+  c.press("Correct it");
+  c.press("Mileage then");
+  while (c.v().picker.button < 0) c.key(kPress);
+  c.key(kPress);
+  c.press("Review");
+  c.press("Save");
+  c.toast("Saved");
+  CHECK(c.n->book().event(1).odo.mm == 139099 * kMmPerKm);
+  CHECK(c.n->book().event(1).source == kFromOwner);
+  // The next day, by hand, the same number: nothing to check about it.
+  c.today += 1;
+  c.pass();
+  c.home();
+  c.press("Log a job");
+  c.press("Oil filter");
+  c.press("Mileage then");
+  c.number(86431), c.press("Mileage then"), c.number(86432);
+  CHECK(!strstr(c.v().card.text, "Check this"));
+}
+
+/* BACK out of a question answers neither way. */
+static void back_from_compare() {
+  Car c;
+  c.km = 139100;
+  c.pass();
+  c.press("Done");
+  CHECK(!strcmp(c.v().dialog.title, "Does the mileage match?"));
+  c.key(kBackKey);
+  CHECK(!c.v().dialog.shown);
+  c.at("Welcome to GarageBook");
+}
+
 static void ended(const char* s, size_t size) {
   CHECK(memchr(s, 0, size) != NULL);
 }
@@ -1535,6 +1595,8 @@ int main() {
   date_only();
   automatic();
   in_park();
+  rounding();
+  back_from_compare();
   walk();
   printf("ui: %u checks passed\n", checks_made);
   return 0;

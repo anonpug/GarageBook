@@ -576,7 +576,7 @@ void Notebook::answer(uint32_t button) {
     return;
   }
   if (!yes) {
-    if (id == kMatchesDialog) push(kMileage);  // to turn it off, or enter it
+    if (id == kMatchesDialog && button != kNoAnswer) push(kMileage);  // to turn it off, or enter it
     return;
   }
   switch (id) {
@@ -1000,6 +1000,7 @@ void Notebook::run(Command command, uint32_t arg) {
         ask(kMatchesDialog, live_km(), "Does the mileage match?", "It matches",
             "The car says %s. Compare it with the instrument cluster.",
             fmt_reading(live_, unit(), says, sizeof(says)));
+        snprintf(dialog_no_, sizeof(dialog_no_), "No");
         break;
       }
       edit_config();
@@ -1138,6 +1139,13 @@ void Notebook::take_picker(bool known) {
   const Picker p = picker_;
   Mm mm = 0;
   if (!p.date && !to_mm(p.value, unit(), &mm)) return;
+  // The number shown is a rounded one: left as it was, so is the mileage.
+  const Reading had = book_.config.profiles[book_.config.active].odo;
+  const Reading& from =
+      p.use == kPickJobOdo && draft_.odo_set && draft_.odo.known ? draft_.odo : had;
+  if ((p.use == kPickJobOdo || p.use == kPickOdoNow) && from.known &&
+      to_units(from.mm, unit()) == p.value)
+    mm = from.mm;
   const Frame* choose = depth_ > 1 ? &stack_[depth_ - 2] : NULL;
   if (p.use == kPickJobOdo) {
     draft_.odo = known ? Reading::at(mm) : Reading::none();
@@ -1162,13 +1170,12 @@ void Notebook::take_picker(bool known) {
     }
     pop();
   } else if (p.use == kPickOdoNow) {
-    const Reading last = book_.config.profiles[book_.config.active].odo;
-    if (last.known && (mm < last.mm || mm - last.mm > kJump)) {
+    if (had.known && (mm < had.mm || mm - had.mm > kJump)) {
       char was[32], now[32];
       ask(kLowMileageDialog, static_cast<uint32_t>(p.value),
-          mm < last.mm ? "Lower than before?" : "Much higher than before?", "Use it",
+          mm < had.mm ? "Lower than before?" : "Much higher than before?", "Use it",
           "It was %s, now %s. Records already saved are not changed.",
-          fmt_reading(last, unit(), was, sizeof(was)),
+          fmt_reading(had, unit(), was, sizeof(was)),
           fmt_reading(Reading::at(mm), unit(), now, sizeof(now)));
       return;
     }
@@ -1277,7 +1284,8 @@ void Notebook::doubts(char* out, size_t size) const {
   for (uint32_t i = book_.event_count(); i-- > 0;) {
     const Event& e = book_.event(i);
     if (!book_.current(i) || e.profile != book_.config.active || e.id == d.link || !e.odo.known ||
-        !e.date.known || !d.date.known || e.date.day == d.date.day || e.odo.mm == d.odo.mm ||
+        !e.date.known || !d.date.known || e.date.day == d.date.day ||
+        (e.odo.mm - d.odo.mm <= kSameMm && d.odo.mm - e.odo.mm <= kSameMm) ||
         book_.odometer_at(i) != odometer)
       continue;
     if ((e.date.day < d.date.day) != (e.odo.mm < d.odo.mm)) {

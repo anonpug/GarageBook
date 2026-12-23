@@ -2,6 +2,13 @@
 
 Newest first.
 
+## Unreleased
+
+- Confirming a mileage you did not change no longer asks "Lower than before?" with the same number twice.
+- A mileage rounded to whole miles no longer turns a job's distance to unknown right after it was logged.
+- A new record with the same mileage as one of another day is no longer marked "Check this".
+- BACK on "Does the mileage match?" goes back, and the button that says no is named No.
+
 ## 0.1.0
 
 The first version. In a car only the mileage has been checked.
