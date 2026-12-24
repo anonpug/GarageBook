@@ -2,15 +2,6 @@
 
 Newest first.
 
-## Unreleased
-
-- The date is the one the car shows, when the head unit's clock runs in another time zone. A job logged in the evening no longer gets tomorrow's date. This reads one more value from the car, `vehicle.time`, and has not been tried in a car.
-- A job that has tomorrow's date for that reason no longer makes its due date unknown until then.
-- While the display refuses frames, the knob and touch do nothing that nobody can see. Holding BACK still closes the app.
-- The dashboard no longer asks for jobs and intervals that are there. It says what is missing.
-- The boxes to tick are square on every screen.
-- "1 day" and "1 month" instead of "1 days" and "1 months".
-
 ## 0.1.0
 
 The first version. In a car only the mileage has been checked.
@@ -54,6 +45,12 @@ Since 0.1.0-beta.3:
 - A mileage rounded to whole miles no longer turns a job's distance to unknown right after it was logged.
 - A new record with the same mileage as one of another day is no longer marked "Check this".
 - BACK on "Does the mileage match?" goes back, and the button that says no is named No.
+- The date is the one the car shows, when the head unit's clock runs in another time zone. A job logged in the evening no longer gets tomorrow's date. This reads one more value from the car, `vehicle.time`, and has not been tried in a car.
+- A job that has tomorrow's date for that reason no longer makes its due date unknown until then.
+- While the display refuses frames, the knob and touch do nothing that nobody can see. Holding BACK still closes the app.
+- The dashboard no longer asks for jobs and intervals that are there. It says what is missing.
+- The boxes to tick are square on every screen.
+- "1 day" and "1 month" instead of "1 days" and "1 months".
 
 The books of all three betas are kept. None of them can open a book saved by this version ([going back](docs/storage.md#a-file-that-cannot-be-read)).
 
