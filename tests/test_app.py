@@ -139,7 +139,7 @@ class UserLaunchTest(unittest.TestCase):
         self.page.touch()
         self.events.touch()
         self.x, self.display = xvfb()
-        self.speed, self.odometer = 0, None
+        self.speed, self.odometer, self.clock = 0, None, None
         self.quiet = threading.Event()
         self.feeding = threading.Event()
         self.feeding.set()
@@ -165,9 +165,16 @@ class UserLaunchTest(unittest.TestCase):
             for name, value in (("speedActual", self.speed), ("odometer", self.odometer)):
                 if value is None:
                     continue
-                temporary = self.tmp / "cds-new"
-                temporary.write_text(f'{n} {{"{name}":{value}}}\n')
-                temporary.rename(self.cds / f"nbt-bridge1-cds-driving.{name}")
+                self.give(f"driving.{name}", n, f'{{"{name}":{value}}}')
+            if self.clock is not None:
+                t = time.gmtime(time.time() + self.clock)
+                self.give("vehicle.time", n, f'{{"time":{{"hour":{t.tm_hour},"minute":{t.tm_min},"second":{t.tm_sec},'
+                          f'"date":{t.tm_mday},"month":{t.tm_mon},"weekday":{t.tm_wday},"year":{t.tm_year}}}}}')
+
+    def give(self, name, sequence, value):
+        temporary = self.tmp / "cds-new"
+        temporary.write_text(f"{sequence} {value}\n")
+        temporary.rename(self.cds / f"nbt-bridge1-cds-{name}")
 
     def start(self, book="book: first run, 0 records"):
         for end in (self.app_end, self.controller):
@@ -294,6 +301,23 @@ class UserLaunchTest(unittest.TestCase):
                    f"phone: {self.widgets()}", seconds=15)
         self.assertEqual(app.stop(), 0, app.seen[-20:])
         app = self.start("book: loaded, 1 records")
+        self.assertEqual(app.stop(), 0, app.seen[-20:])
+
+    def test_the_date_is_the_one_the_car_shows(self):
+        """The head unit's clock runs on UTC here, the car's 23 hours behind:
+        that is another date, whenever this runs."""
+        def as_of(offset):
+            now = time.time() + offset
+            return {time.strftime("%m/%d/%Y", time.gmtime(now + s)) for s in (-60, 0)}
+
+        def shown(offset):
+            return any(re.search(rf"as of {d} ", w) for d in as_of(offset) for w in self.widgets())
+
+        self.clock = -23 * 3600
+        app = self.start()
+        self.until(lambda: shown(self.clock), f"phone: {self.widgets()}")
+        self.clock = -72 * 3600  # no time zone does that
+        self.until(lambda: shown(0), f"phone: {self.widgets()}")
         self.assertEqual(app.stop(), 0, app.seen[-20:])
 
     def test_a_long_back_hold_quits_from_a_page(self):
@@ -434,7 +458,7 @@ class PackageTest(unittest.TestCase):
                 out = subprocess.run(command, check=True, capture_output=True, text=True).stdout.splitlines()
                 for line in ("app=garagebook", "bridge=1.11", "bridge-uses=show,controller,runner",
                              "bridge-optional=status,live-settings,gamepad,touch,car-data,companion",
-                             "bridge-cds=driving.speedActual,driving.odometer"):
+                             "bridge-cds=driving.speedActual,driving.odometer,vehicle.time"):
                     self.assertIn(line, out)
                 self.assertEqual(asset(package, "NOTICE.txt"), (ROOT / "legal/NOTICE.txt").read_bytes())
                 data = bytearray(package.read_bytes())

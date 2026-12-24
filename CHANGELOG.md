@@ -2,6 +2,15 @@
 
 Newest first.
 
+## Unreleased
+
+- The date is the one the car shows, when the head unit's clock runs in another time zone. A job logged in the evening no longer gets tomorrow's date. This reads one more value from the car, `vehicle.time`, and has not been tried in a car.
+- A job that has tomorrow's date for that reason no longer makes its due date unknown until then.
+- While the display refuses frames, the knob and touch do nothing that nobody can see. Holding BACK still closes the app.
+- The dashboard no longer asks for jobs and intervals that are there. It says what is missing.
+- The boxes to tick are square on every screen.
+- "1 day" and "1 month" instead of "1 days" and "1 months".
+
 ## 0.1.0
 
 The first version. In a car only the mileage has been checked.
@@ -38,7 +47,6 @@ Since 0.1.0-beta.3:
 - Correcting the date of an old record no longer raises the mileage you entered since.
 - A replaced odometer is asked about once and kept as a record. Older mileages are not compared with it.
 - Mileages that beta.1 took from the car without your check are shown but not worked with until you compare.
-- Reverse and Drive always lock editing, and the footer says so.
 - The knob stays on the same job when a list is sorted anew.
 - Another car's book no longer affects the date of this car's mileage.
 - A phone page is sent again after a failed write even if it has not changed.

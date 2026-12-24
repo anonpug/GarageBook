@@ -50,7 +50,7 @@ GarageBook runs in [NBT Manager](https://github.com/NBTFoundry/manager) and open
 
 In a car only the mileage has been checked, on NBT Evo. See [compatibility](docs/compatibility.md) for what was checked and how.
 
-**Allow car data when NBT Manager asks.** GarageBook reads two values: the odometer, and the speed, only to tell that values still come from the car. Without them you enter the mileage by hand.
+**Allow car data when NBT Manager asks.** GarageBook reads three values: the odometer, the car's clock, and the speed, only to tell that values still come from the car. Without them you enter the mileage by hand.
 
 ## Use
 
