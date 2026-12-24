@@ -984,11 +984,34 @@ static void date_only() {
 static void unknown_jobs() {
   Car c;
   c.setup(60000);
-  CHECK(!strcmp(c.v().status, "Log jobs and set intervals to see what is due"));
+  CHECK(!strcmp(c.v().status, "Set intervals to see what is due"));
   c.press("Schedule");
   c.press("Engine oil");
   c.press("Every distance");
   c.press("5,000 mi");
+  c.home();
+  CHECK(!strcmp(c.v().status, "Log jobs to see what is due"));
+  c.press("Schedule");
+  c.press("Engine oil");
+  c.press("Log this job");
+  c.press("Mileage then");
+  while (c.v().picker.button < 0) c.key(kPress);
+  c.key(kTurnRight);
+  c.key(kTurnRight);  // not sure
+  c.key(kPress);
+  c.key(kPress);
+  c.press("Save");
+  c.home();  // logged, and still nothing to work out
+  CHECK(!strcmp(c.v().status, "Not known what is due: press a job to see why"));
+  c.press("Schedule");
+  c.press("Engine oil");
+  c.press("Last job");
+  c.press("Void it");
+  c.key(kTurnRight);
+  c.key(kPress);
+  c.home();
+  c.press("Schedule");
+  c.press("Engine oil");
   c.press("Log this job");
   c.press("Mileage then");
   c.number(59000);

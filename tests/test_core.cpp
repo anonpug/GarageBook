@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "app/car.hpp"
+#include "app/car_clock.hpp"
 #include "app/feed.hpp"
 #include "app/today.hpp"
 #include "beta1_jobs.hpp"
@@ -184,7 +185,7 @@ static void due_reference() {
       }
     }
     if (s->months) {
-      if (!e.date.known || !today.known || today.day < e.date.day)
+      if (!e.date.known || !today.known || today.day + 1 < e.date.day)
         unknown = true;
       else {
         Civil c = civil_from_days(e.date.day);
@@ -208,6 +209,80 @@ static void due_reference() {
     ++seen[want];
   }
   for (unsigned i = 0; i < 6; ++i) CHECK(seen[i] > 100);
+}
+
+/* The car's clock sets the head unit's right by up to a day, and no more. */
+static void car_clock() {
+  static const char kEvening[] =
+      "{\"time\":{\"hour\":20,\"minute\":15,\"second\":30,\"date\":24,\"month\":12,"
+      "\"weekday\":4,\"year\":2026}}";
+  const int64_t evening = ymd(2026, 12, 24) * kDaySeconds + 20 * 3600 + 15 * 60 + 30;
+  const int64_t utc = evening + 5 * 3600;  // the 25th by now
+  int64_t t = 0;
+  CHECK(CarClock::parse(kEvening, &t) && t == evening);
+  CarClock c;
+  CHECK(c.time(utc, 0) == utc);
+  c.sample(kEvening, 7, 1000);  // there from before: it may be hours old
+  c.sample(kEvening, 7, 2000);
+  CHECK(c.time(utc, 2000) == utc);
+  c.sample(NULL, 8, 2500);
+  c.sample(kEvening, 8, 3000);
+  CHECK(c.time(utc, 3000) == evening && c.time(utc, 63000) == evening + 60);
+  CHECK(c.time(utc + 1000, 2999) == utc + 1000);
+  CHECK(c.time(evening - kDaySeconds, 3000) == evening);
+  CHECK(c.time(evening - kDaySeconds - 1, 3000) == evening - kDaySeconds - 1);
+  CHECK(c.time(evening + kDaySeconds, 3000) == evening);
+  CHECK(c.time(evening + kDaySeconds + 1, 3000) == evening + kDaySeconds + 1);
+  c.sample("{\"time\":-}", 9, 4000);  // the car no longer knows
+  CHECK(c.time(utc, 4000) == utc);
+  c.sample(kEvening, 10, 5000);
+  CHECK(c.time(utc, 5000) == evening);
+  c.forget();
+  c.sample(kEvening, 11, 6000);
+  CHECK(c.time(utc, 6000) == utc);
+  static const char kForm[] =
+      "{\"time\":{\"hour\":%d,\"minute\":%d,\"second\":%d,\"date\":%d,\"month\":%d,"
+      "\"weekday\":%d,\"year\":%d}}";
+  static const struct {
+    int v[7];
+    bool good;
+  } kCases[] = {{{0, 0, 0, 1, 1, 0, 2027}, true},   {{23, 59, 59, 31, 12, -1, 2026}, true},
+                {{24, 0, 0, 1, 1, 0, 2027}, false}, {{0, 60, 0, 1, 1, 0, 2027}, false},
+                {{0, 0, 60, 1, 1, 0, 2027}, false}, {{0, 0, 0, 0, 1, 0, 2027}, false},
+                {{0, 0, 0, 29, 2, 0, 2027}, false}, {{0, 0, 0, 1, 0, 0, 2027}, false},
+                {{0, 0, 0, 1, 13, 0, 2027}, false}, {{0, 0, 0, 1, 1, 0, 26}, false},
+                {{-1, 0, 0, 1, 1, 0, 2027}, false}, {{0, 0, 0, 1, 1, 0, 99999}, false}};
+  char text[201];
+  for (unsigned i = 0; i < sizeof(kCases) / sizeof(*kCases); ++i) {
+    const int* v = kCases[i].v;
+    snprintf(text, sizeof(text), kForm, v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
+    CHECK(CarClock::parse(text, &t) == kCases[i].good);
+  }
+  // Cut off anywhere, or with something behind it, it is no time.
+  for (size_t n = 0; n < sizeof(kEvening) - 1; ++n) {
+    memcpy(text, kEvening, n);
+    text[n] = 0;
+    CHECK(!CarClock::parse(text, &t));
+  }
+  snprintf(text, sizeof(text), "%s ", kEvening);
+  CHECK(!CarClock::parse(text, &t));
+}
+
+/* Logged with the date of tomorrow, while the clock was on UTC. */
+static void a_day_ahead() {
+  Book b;
+  CHECK(b.init());
+  Schedule* s = b.track(0, catalog_at(0).id);
+  s->months = 6;
+  Txn t = b.begin();
+  t.count = 1;
+  t.items[0].kind = kServiceEvent;
+  t.items[0].item = catalog_at(0).id;
+  t.items[0].action = catalog_at(0).first;
+  t.items[0].date = Date::at(ymd(2026, 12, 25));
+  CHECK(b.apply(t) == kApplied);
+  CHECK(b.due(*s, Date::at(ymd(2026, 12, 24))).status == kNotDue);
+  CHECK(b.due(*s, Date::at(ymd(2026, 12, 23))).status == kUnknown);
 }
 
 static void history() {
@@ -904,6 +979,8 @@ int main() {
   distances();
   due_rules();
   due_reference();
+  car_clock();
+  a_day_ahead();
   history();
   last_job();
   parts();

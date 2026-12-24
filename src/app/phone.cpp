@@ -278,9 +278,9 @@ void Phone::status(Notebook& n) {
   const Settings& set = n.book().config.settings;
   char lead[32];
   if (set.reminders)
-    snprintf(text, sizeof(text), "Shown as Soon from %s or %u days before.",
+    snprintf(text, sizeof(text), "Shown as Soon from %s or %u day%s before.",
              fmt_reading(Reading::at(set.lead), static_cast<Unit>(set.unit), lead, sizeof(lead)),
-             set.lead_days);
+             set.lead_days, set.lead_days == 1 ? "" : "s");
   else
     snprintf(text, sizeof(text), "Soon before due is off.");
   page_.text(text);

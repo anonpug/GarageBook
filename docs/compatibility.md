@@ -21,6 +21,7 @@ GarageBook has run in one car, its author's with NBT Evo, where only the mileage
 | Screen and controller | To show the app and use the knob | It cannot run |
 | Car data: `driving.odometer` | The mileage | You enter it by hand |
 | Car data: `driving.speedActual` | Only to tell that values still come from the car | The last mileage may count as the current one for longer |
+| Car data: `vehicle.time` | The date as the car shows it | The head unit's own clock is used. It may be in another time zone |
 | Phone screen | The page in the phone app | No phone page |
 | Status, settings, gamepad, touch | Heartbeat text, the debug log setting, other inputs | The rest works |
 
@@ -48,9 +49,9 @@ So far only the mileage, on 22 December 2026 with 0.1.0-beta.1. The rest of this
 - **Nothing is locked while the car is driven.** Every page works at any speed and in any gear. The app does not look at the gear.
 - **The car's mileage is live only while it can be read.** NBT Manager passes on changes only, so an unchanged total is still right. After five looks in a row that confirmed no total, or when the speed that comes every second has stopped for 10 seconds, the last mileage stays with its date and is not filled into new jobs. The dashboard, the schedule, the parts and the phone page then say which mileage they were worked out from.
 - **A record without a date or mileage** can leave it open which job was the last. A record with neither counts as older than those written after it. One with only a date and one with only a mileage cannot be compared at all. Of two on the same day, one without a mileage, only the distance is in doubt. The app then says that the last job is not certain instead of saying that it is due.
-- **The date is the head unit's clock.** It is not used when it is earlier than this version or than a date already in the active car's book. Due dates then show as unknown.
+- **The date is the head unit's clock, set right by the car's.** The head unit may keep its time in another time zone, so the time in `vehicle.time` is used when the two are at most a day apart. Its form is the one NBT Manager lists and has not been seen in a car. The date is not used when it is earlier than this version or than a date already in the active car's book. Due dates then show as unknown.
 - **Screens** were drawn at 800×480, 1024×480, 1280×480, 1440×540 and 1920×720 with no text cut.
-- **A refused frame** is noticed on the original NBT only. On NBT Evo NBT Manager's runner shows the frame and does not tell the app whether that worked, so there a drawn frame counts as shown. Only NBT Foundry can change that. What GarageBook does about it: nothing is saved without a review page and a press on Save after it has been up for a moment.
+- **A refused frame** is noticed on the original NBT only. On NBT Evo NBT Manager's runner shows the frame and does not tell the app whether that worked, so there a drawn frame counts as shown. Only NBT Foundry can change that. While frames are refused, the knob and touch do nothing except holding BACK, which closes the app. On both units nothing is saved without a review page and a press on Save after it has been up for a moment.
 - **The phone page** needs a phone app that knows lists (bridge 1.11). An older one shows the first page and the state, but not the lists. The page keeps its last content while GarageBook is behind iDrive or closed: the time at the top says of when it is.
 - **English only.** The accent color is chosen in the app.
 - The original NBT keeps OPTION for iDrive, so Settings opens from the dashboard's button there.

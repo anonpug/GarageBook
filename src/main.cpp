@@ -7,6 +7,7 @@
 #include <time.h>
 
 #include "app/car.hpp"
+#include "app/car_clock.hpp"
 #include "app/feed.hpp"
 #include "app/phone.hpp"
 #include "app/repaint.hpp"
@@ -39,21 +40,24 @@ void apply_settings(const nbt::app::Lifecycle& lifecycle) {
   nbt::app::log_set_debug(!strcmp(lifecycle.settings().get("debug_log", "off"), "on"));
 }
 
-/* The head unit's date, in its own time zone when it has one, and the minute
- * of that day; 0 and -1 when it does not know. */
-int32_t clock_day(int32_t* minute = NULL) {
+/* The date by the head unit's clock, in its own time zone when it has one, set
+ * right by the car's, and the minute of that day; 0 and -1 when not known. */
+int32_t clock_day(const garage::CarClock& car, uint64_t now, int32_t* minute = NULL) {
   const time_t t = time(NULL);
   struct tm local;
   if (minute) *minute = -1;
   if (t == static_cast<time_t>(-1) || !localtime_r(&t, &local)) return 0;
   const garage::Civil c = {local.tm_year + 1900, local.tm_mon + 1, local.tm_mday};
   if (!garage::civil_valid(c)) return 0;
-  if (minute) *minute = local.tm_hour * 60 + local.tm_min;
-  return garage::days_from_civil(c);
+  const int64_t seconds = car.time(garage::days_from_civil(c) * garage::kDaySeconds +
+                                       local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec,
+                                   now);
+  if (minute) *minute = static_cast<int32_t>(seconds % garage::kDaySeconds / 60);
+  return static_cast<int32_t>(seconds / garage::kDaySeconds);
 }
 
-/* What GarageBook reads of the car: the odometer, and the speed only to tell
- * that values still come. */
+/* What GarageBook reads of the car: the odometer, its clock, and the speed only
+ * to tell that values still come. */
 class Car {
  public:
   Car() : granted_(false), looked_(false), at_(0), odometer_at_(0) {}
@@ -68,6 +72,8 @@ class Car {
     if (car_.read("driving.speedActual", value, sizeof(value), &sequence))
       feed_.sample(value, sequence, now);
     const bool known = odometer_.reading().known;
+    if (car_.read("vehicle.time", value, sizeof(value), &sequence))
+      clock_.sample(value, sequence, now);
     if (!known || now - odometer_at_ >= kOdometerMs) {
       odometer_at_ = now;
       odometer_.sample(car_.read("driving.odometer", value, sizeof(value), NULL) ? value : NULL);
@@ -80,14 +86,17 @@ class Car {
   garage::Reading odometer(uint64_t now) const {
     return feed_.silent(now) ? garage::Reading::none() : odometer_.reading();
   }
+  const garage::CarClock& clock() const { return clock_; }
   void forget() {
     feed_.forget();
+    clock_.forget();
     odometer_.forget();
   }
 
  private:
   nbt::app::CarData car_;
   garage::Feed feed_;
+  garage::CarClock clock_;
   garage::Odometer odometer_;
   bool granted_, looked_;
   uint64_t at_, odometer_at_;
@@ -134,7 +143,6 @@ class App {
         store_(disk),
         book_(store_),
         phone_on_(false),
-
         drawn_(0),
         due_(true),
         refused_(garage::RefusedFrames::kTries) {}
@@ -149,7 +157,8 @@ class App {
       phone_on_ = phone_.start();
       log_info("phone page %s", phone_on_ ? "on" : "off");
     }
-    book_.tick(monotonic_ms(), clock_day());
+    const uint64_t now = monotonic_ms();
+    book_.tick(now, clock_day(car_.clock(), now));
     return true;
   }
   /* Draws what the book shows now. */
@@ -189,11 +198,13 @@ class App {
 };
 
 void App::input(const nbt::ui::NavEvent& event, uint32_t epoch, uint64_t now) {
+  // Nobody sees what a move would do. Holding BACK still closes (run()).
+  if (refused_.waiting()) return;
   // A press right after a turn means what the turn chose: that is shown first.
   // On a page that came up in this same batch it is dropped (Notebook::key).
   const bool acts = event.key == nbt::ui::kNavSelect || event.key == nbt::ui::kNavTap ||
                     event.key == nbt::ui::kNavHold;
-  if (acts && stale() && !refused_.waiting() && book_.epoch() == epoch) draw(now);
+  if (acts && stale() && book_.epoch() == epoch) draw(now);
   if (event.key == nbt::ui::kNavTap || event.key == nbt::ui::kNavHold) {
     const int slot =
         garage::Painter::hit(book_.view(), window_.width(), window_.height(), event.x, event.y);
@@ -235,7 +246,7 @@ int App::run() {
     car_.look(now);
     book_.car(car_.odometer(now));
     int32_t minute;
-    const int32_t today = clock_day(&minute);
+    const int32_t today = clock_day(car_.clock(), now, &minute);
     book_.tick(now, today);
     bool input_came = false;
     const uint32_t epoch = book_.epoch();

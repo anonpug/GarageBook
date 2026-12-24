@@ -499,7 +499,8 @@ DueInfo Book::due(const Schedule& s, Date today) const {
       d.has_due_day = true;
       d.due_day = add_months(d.base->date.day, s.months);
     }
-    if (d.has_due_day && today.known && today.day >= d.base->date.day) {
+    // A day's slack, as in today.hpp: the clock may have been on UTC that evening.
+    if (d.has_due_day && today.known && today.day + 1 >= d.base->date.day) {
       d.has_days = true;
       d.days_left = d.due_day - today.day;
       const Status st = d.days_left < 0            ? kOverdue

@@ -268,6 +268,18 @@ class Canvas {
                          fit.px(w), lines) &&
          ok;
   }
+  /* The box to tick, centred on `y`: as high as it is wide on every screen. */
+  void tick_box(int x, int y, bool ticked, uint32_t accent) {
+    const int size = fit.px(18), edge = std::max(fit.px(2), 1);
+    const int left = fit.ox + fit.px(x), top = fit.oy + fit.py(y) - size / 2;
+    ok = draw::box(screen_, left, top, size, size, ticked ? accent : kGrey, LV_OPA_COVER,
+                   fit.px(3)) &&
+         ok;
+    if (ticked) return;
+    ok = draw::box(screen_, left + edge, top + edge, size - 2 * edge, size - 2 * edge, kPanel,
+                   LV_OPA_COVER, fit.px(2)) &&
+         ok;
+  }
   void logo() { art(kLogo, paint_logo, NULL, 0); }
   /* Centred on `y`; the left edge at `x`, `size` across. */
   void icon(int x, int y, int size, uint8_t which, uint32_t color) {
@@ -499,8 +511,7 @@ void draw_rows(Canvas& c, const View& v, uint32_t accent) {
     if (v.row_first + i == v.focus) c.outlined(row(i), kField, r.enabled ? kCyan : kGrey, 3);
     int x = 60;
     if (r.tick) {
-      c.box(x, y - 9, 18, 18, r.tick == 2 ? accent : kGrey, 3);
-      if (r.tick == 1) c.box(x + 2, y - 7, 14, 14, kPanel, 2);
+      c.tick_box(x, y, r.tick == 2, accent);
       x += 32;
     }
     c.icon(x, y, 26, r.icon,

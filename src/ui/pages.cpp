@@ -397,7 +397,7 @@ void Notebook::build_home() {
   // A list sorted anew keeps the knob on the same job, or lets go of it.
   Frame& f = top();
   const bool on_job = f.on == kGoItem && f.on_focus == f.focus;
-  unsigned due = 0, soon = 0, told = 0, unknown = 0, partly = 0;
+  unsigned due = 0, soon = 0, told = 0, unknown = 0, partly = 0, logged = 0;
   bool by_distance = false;
   for (size_t i = 0; i < due_count_; ++i) {
     const Status s = due_[i].due.status;
@@ -406,6 +406,7 @@ void Notebook::build_home() {
     partly += s == kSoon && due_[i].due.partial;
     told += s == kNotDue;
     unknown += s == kUnknown;
+    logged += s == kUnknown && due_[i].due.last;
     by_distance = by_distance || (s == kNotDue && due_[i].due.has_distance);
   }
   char day_text[32];
@@ -449,7 +450,10 @@ void Notebook::build_home() {
     else
       PUT(v.status, "%s at %s", what, fmt_reading(car.odo, unit(), day_text, sizeof(day_text)));
   } else if (!due && !soon && due_count_) {
-    PUT(v.status, "Log jobs and set intervals to see what is due");
+    PUT(v.status, "%s",
+        !unknown  ? "Set intervals to see what is due"
+        : !logged ? "Log jobs to see what is due"
+                  : "Not known what is due: press a job to see why");
   }
   if (unknown && (due || soon || told)) {
     const size_t n = strlen(v.status);
@@ -833,7 +837,8 @@ void Notebook::page_item(Rows& r) {
   if (s->own_lead) {
     PUT(r.add(kChooseLead, 0, "Remind before, distance").value, "%s",
         fmt_reading(Reading::at(s->lead), unit(), b, sizeof(b)));
-    PUT(r.add(kChooseLeadDays, 0, "Remind before, days").value, "%u days", s->lead_days);
+    PUT(r.add(kChooseLeadDays, 0, "Remind before, days").value, "%u day%s", s->lead_days,
+        s->lead_days == 1 ? "" : "s");
   }
   r.add(kHistoryOfItem, id, "History");
   r.add(kStopTracking, id, "Stop tracking");
@@ -881,8 +886,8 @@ void Notebook::page_choose(Rows& r) {
   if (!found) {
     char n[16];
     PUT(row.value, "%s %s", fmt_number(now, n, sizeof(n)),
-        what == kMonthsChoice     ? "months"
-        : what == kLeadDaysChoice ? "days"
+        what == kMonthsChoice     ? (now == 1 ? "month" : "months")
+        : what == kLeadDaysChoice ? (now == 1 ? "day" : "days")
                                   : unit_name(unit()));
   }
 }
@@ -1239,7 +1244,7 @@ void Notebook::page_settings(Rows& r) {
     Say::it(r.add(kChooseLead, 0, "Remind before, distance"),
             fmt_reading(Reading::at(set.lead), unit(), b, sizeof(b)),
             "Soon starts this far before. A job can have its own.");
-    snprintf(b, sizeof(b), "%u days", set.lead_days);
+    snprintf(b, sizeof(b), "%u day%s", set.lead_days, set.lead_days == 1 ? "" : "s");
     Say::it(r.add(kChooseLeadDays, 0, "Remind before, days"), b,
             "Soon starts this many days before. A job can have its own.");
   }
