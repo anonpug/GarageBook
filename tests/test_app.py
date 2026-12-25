@@ -206,9 +206,9 @@ class UserLaunchTest(unittest.TestCase):
         self.sequence += 1
         self.controller.send(struct.pack("<BBBBIIi", 0x43, 1, 1, 0, self.sequence, keys, self.rotation))
 
-    def tap(self, key, wait=0.2):
+    def tap(self, key, wait=0.2, held=0.03):
         self.send(key)
-        time.sleep(0.03)
+        time.sleep(held)
         self.send()
         time.sleep(wait)
 
@@ -326,6 +326,21 @@ class UserLaunchTest(unittest.TestCase):
         app.wait(r"BACK held: closing", timeout=3)
         self.assertEqual(app.stop(None), 0, app.seen[-20:])
         self.assertEqual(list(self.data.iterdir()), [], "a look at the first page wrote a file")
+
+    def test_a_firm_back_press_goes_one_page_back_then_closes(self):
+        """Longer than the SDK's tap, shorter than its hold."""
+        app = self.start()
+        self.set_up(app)
+        time.sleep(0.3)
+        self.tap(PRESS)  # Log a job
+        self.turn(6)
+        self.tap(PRESS)  # engine oil: two pages from the dashboard
+        for _ in range(2):
+            self.tap(BACK, held=0.7)
+            self.assertIsNone(app.proc.poll(), "one press went back more than a page")
+        self.tap(BACK, held=0.7)
+        app.wait(r"BACK: closing", timeout=3)
+        self.assertEqual(app.stop(None), 0, app.seen[-20:])
 
     def test_a_damaged_book_is_kept(self):
         (self.data / "garagebook.dat").write_bytes(b"GBOOK\r\n\x1a" + bytes(200))
@@ -457,7 +472,7 @@ class PackageTest(unittest.TestCase):
                 command = [str(verify), "--platform", platform, str(package), str(public), "garagebook", "nbt_6.5_armv7"]
                 out = subprocess.run(command, check=True, capture_output=True, text=True).stdout.splitlines()
                 for line in ("app=garagebook", "bridge=1.11", "bridge-uses=show,controller,runner",
-                             "bridge-optional=status,live-settings,gamepad,touch,car-data,companion",
+                             "bridge-optional=status,live-settings,gamepad,touch,car-data,companion,number-keys",
                              "bridge-cds=driving.speedActual,driving.odometer,vehicle.time"):
                     self.assertIn(line, out)
                 self.assertEqual(asset(package, "NOTICE.txt"), (ROOT / "legal/NOTICE.txt").read_bytes())

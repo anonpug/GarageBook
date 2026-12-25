@@ -51,7 +51,7 @@ Use only a car that is parked and stays parked. Write down the unit, the NBT Man
 1. Install the package. Note which permissions NBT Manager lists.
 2. Open GarageBook. The welcome page appears.
 3. Set the units. The mileage is filled in: compare every digit with the cluster, once in miles and once in kilometres. In miles it may differ by 1. Choose **It matches** only if it does. Track two items and choose **Done**.
-4. Log a job, check that the mileage is filled in, and save it. Close the app by holding BACK, and open it again. The record is there. Log one after dark, too: its date is the one the car shows.
+4. Log a job, check that the mileage is filled in, and save it. Close the app with one press of BACK on the dashboard, and open it again. The record is there. Log one after dark, too: its date is the one the car shows.
 5. After a normal trip, open GarageBook and compare the mileage with the cluster again.
 6. Correct the record, then void it. All three entries are in the history.
 7. Fit a part. After the next trip, check the distance on it. Replace it.

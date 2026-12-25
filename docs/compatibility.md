@@ -23,6 +23,7 @@ GarageBook has run in one car, its author's with NBT Evo, where only the mileage
 | Car data: `driving.speedActual` | Only to tell that values still come from the car | The last mileage may count as the current one for longer |
 | Car data: `vehicle.time` | The date as the car shows it | The head unit's own clock is used. It may be in another time zone |
 | Phone screen | The page in the phone app | No phone page |
+| Number keys left to iDrive | iDrive's favorites 1 to 8 work while the app is open. Needs NBT Manager 0.57 | The number keys do nothing while the app is open |
 | Status, settings, gamepad, touch | Heartbeat text, the debug log setting, other inputs | The rest works |
 
 It sends nothing to the car and does not start by itself.

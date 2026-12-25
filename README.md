@@ -59,7 +59,7 @@ In a car only the mileage has been checked, on NBT Evo. See [compatibility](docs
 3. After a job, choose **Log a job** and pick what was done. Today's date and the car's mileage are filled in. Change them if the job was done earlier, then press **Save** on the review. Jobs done together can be saved in one go.
 4. If your car gives no mileage, choose the odometer on the dashboard and enter it by hand. You can also turn the automatic reading off there.
 
-Turn the knob to choose and press to open. Tilt it left or right to go from one section to the next. **BACK** goes one step back, and holding it closes the app. On NBT Evo, **OPTION** switches between the dashboard and Settings.
+Turn the knob to choose and press to open. Tilt it left or right to go from one section to the next. **BACK** goes one page back, and on the dashboard it closes the app. The number keys keep running your iDrive favorites while GarageBook is open, from NBT Manager 0.57. On NBT Evo, **OPTION** switches between the dashboard and Settings.
 
 Nothing is locked while the car is driven. Keep your eyes on the road and leave entries for when you are parked.
 

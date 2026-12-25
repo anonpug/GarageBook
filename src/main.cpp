@@ -6,6 +6,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "app/back_press.hpp"
 #include "app/car.hpp"
 #include "app/car_clock.hpp"
 #include "app/feed.hpp"
@@ -140,6 +141,7 @@ class App {
   App(nbt::app::Lifecycle& lifecycle, nbt::ui::Window& window, garage::Disk& disk)
       : lifecycle_(lifecycle),
         window_(window),
+        back_(window),
         store_(disk),
         book_(store_),
         phone_on_(false),
@@ -186,6 +188,7 @@ class App {
 
   nbt::app::Lifecycle& lifecycle_;
   nbt::ui::Window& window_;
+  garage::BackPress back_;
   garage::Store store_;
   Notebook book_;
   garage::Painter painter_;
@@ -224,6 +227,7 @@ void App::write() {
 }
 
 int App::run() {
+  window_.observe(&back_);
   garage::InputWait idle;
   uint64_t passed = monotonic_ms(), touched = passed;
   bool phone_failed = false;
@@ -242,7 +246,7 @@ int App::run() {
     }
     passed = now;
 
-    window_.poll(now);
+    back_.poll(now);
     car_.look(now);
     book_.car(car_.odometer(now));
     int32_t minute;
@@ -294,6 +298,7 @@ int App::run() {
     }
   }
   if (book_.flush(true)) write();  // settings changed a moment ago, or the mileage
+  window_.observe(NULL);
   return refused_.waiting() ? 1 : 0;
 }
 
