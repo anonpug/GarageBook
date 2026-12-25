@@ -8,7 +8,7 @@
 
 <img src="docs/assets/home.png" alt="GarageBook's dashboard: four coming jobs with bars for how much of each interval is used, the odometer read from the car, and the last job" width="960">
 
-> **Barely tested in a car.** There is no release to download so far. In one NBT Evo car the mileage matches the cluster. Everything else has only been checked on a computer.
+> **A beta, barely tested in a car.** In one NBT Evo car the mileage matches the cluster. Everything else has only been checked on a computer.
 
 *Previews of the iDrive interface with example entries, not in-car photos.*
 
@@ -43,10 +43,10 @@
 
 ## Install
 
-GarageBook runs in [NBT Manager](https://github.com/NBTFoundry/manager) and opens from its **App Manager**. There is no published package yet: you can [build and sign your own](docs/development.md#package-for-your-car).
+GarageBook runs in [NBT Manager](https://github.com/NBTFoundry/manager) and opens from its **App Manager**. Install it from the **Apps** tab of the NBT Manager phone app. You can also [build and sign your own](docs/development.md#package-for-your-car).
 
 - **NBT Evo (iDrive 6):** built and checked against NBT Manager 0.51.1.
-- **Original NBT (Intel x86):** a separate package. NBT Manager's own support for this unit is in beta.
+- **Original NBT (Intel x86):** a separate package, from version 0.1.1. It has never run on a real unit, and NBT Manager's own support for this unit is in beta.
 
 In a car only the mileage has been checked, on NBT Evo. See [compatibility](docs/compatibility.md) for what was checked and how.
 

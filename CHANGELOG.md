@@ -2,6 +2,11 @@
 
 Newest first.
 
+## 0.1.1
+
+- The community catalog now also has the package for the original NBT. It has never run on a real one.
+- Nothing changes on NBT Evo.
+
 ## 0.1.0
 
 The first version. In a car only the mileage has been checked.
