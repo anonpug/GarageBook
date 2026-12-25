@@ -2,6 +2,12 @@
 
 Newest first.
 
+## 0.1.1
+
+- The community catalog now also has the package for the original NBT. It has never run on a real one.
+- One press of **BACK** goes one page back, and closes the app from the dashboard, however firmly it is pressed. A press longer than 0.4 seconds used to do nothing until it was held for 1.4.
+- The number keys keep running iDrive's favorites while the app is open. Needs NBT Manager 0.57; on older versions they do nothing, as before.
+
 ## 0.1.0
 
 The first version. In a car only the mileage has been checked.

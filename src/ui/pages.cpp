@@ -1348,7 +1348,7 @@ void Notebook::page_help(Rows& r) {
       {"Unknown", "A date or mileage nobody entered, never a zero"},
       {"Records", "Corrected or voided, never deleted"},
       {"Reminders", "Shown in the app; nothing pops up while you drive"},
-      {"Hold BACK", "Closes GarageBook from any page"},
+      {"BACK", "One page back; on the dashboard it closes GarageBook"},
       {"Licence", "MPL-2.0, notices are in the package"},
   };
   PUT(view_.title, "Help and about");

@@ -6,6 +6,8 @@
 # nbt-runner. It reads three values of the car: its odometer, its clock, and
 # the speed only to tell that values still come. It sends the car nothing.
 # `companion` is its read-only page in the phone app (src/app/phone.cpp).
+# `number-keys` leaves the number keys to iDrive's favourites (NBT Manager 0.57;
+# older ones ignore it). GarageBook has no use for them.
 --app
 garagebook
 --compat
@@ -15,7 +17,7 @@ nbt_6.5_armv7
 --bridge-uses
 show,controller,runner
 --bridge-optional
-status,live-settings,gamepad,touch,car-data,companion
+status,live-settings,gamepad,touch,car-data,companion,number-keys
 --bridge-cds
 driving.speedActual,driving.odometer,vehicle.time
 --setting
