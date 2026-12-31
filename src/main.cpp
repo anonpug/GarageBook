@@ -6,7 +6,7 @@
 #include <string.h>
 #include <time.h>
 
-#include "app/back_press.hpp"
+#include "app/back_link.hpp"
 #include "app/car.hpp"
 #include "app/car_clock.hpp"
 #include "app/feed.hpp"
@@ -188,7 +188,7 @@ class App {
 
   nbt::app::Lifecycle& lifecycle_;
   nbt::ui::Window& window_;
-  garage::BackPress back_;
+  garage::BackLink back_;
   garage::Store store_;
   Notebook book_;
   garage::Painter painter_;
@@ -246,7 +246,7 @@ int App::run() {
     }
     passed = now;
 
-    back_.poll(now);
+    window_.poll(now);
     car_.look(now);
     book_.car(car_.odometer(now));
     int32_t minute;

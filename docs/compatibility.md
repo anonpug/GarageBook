@@ -4,9 +4,9 @@ GarageBook has run in one car, its author's with NBT Evo, where only the mileage
 
 | | Version |
 | --- | --- |
-| NBT App SDK | 0.24.1 (`f93319135e340ff1a8c87157e8248744d8872c95`, in `release/sdk.ref`) |
-| NBT toolchain | 1.5.0, the one that SDK pins |
-| NBT Manager used for the package check | 0.51.1 (`7d9a1b307270efee34dfd2ee1365fbbe16aaa5bc`) |
+| NBT App SDK | 0.29.2 (`eacb0088501d7a9792f8f5a72b4c65ac287cda1c`, in `release/sdk.ref`) |
+| NBT toolchain | 1.6.0, the one that SDK pins |
+| NBT Manager used for the package check | 0.60.5 (`5e62e8502514dbb1575e657245d2748d13b0014a`) |
 | Lowest bridge version in the package | 1.11 |
 
 | Head unit | Package | State |

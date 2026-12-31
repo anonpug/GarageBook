@@ -58,7 +58,7 @@ A release and the catalog submission are the owner's decision. Nothing here publ
   "repository": "anonpug/GarageBook",
   "commit": "<the 40-digit commit to build>",
   "version": "X.Y.Z",
-  "sdk": "f93319135e340ff1a8c87157e8248744d8872c95",
+  "sdk": "eacb0088501d7a9792f8f5a72b4c65ac287cda1c",
   "build": "make -j\"$(nproc)\" module BUILD_DIR=build",
   "payload": "build/nbt-garagebook.so",
   "assets": "legal",
