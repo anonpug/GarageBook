@@ -342,6 +342,18 @@ class UserLaunchTest(unittest.TestCase):
         app.wait(r"BACK: closing", timeout=3)
         self.assertEqual(app.stop(None), 0, app.seen[-20:])
 
+    def test_a_lost_controller_link_is_not_a_back_press(self):
+        app = self.start()
+        self.set_up(app)
+        time.sleep(0.3)
+        self.send(BACK)
+        time.sleep(0.6)
+        self.sequence += 1  # the link drops with BACK still down
+        self.controller.send(struct.pack("<BBBBIIi", 0x43, 1, 0, 0, self.sequence, 0, self.rotation))
+        time.sleep(1)
+        self.assertIsNone(app.proc.poll(), "a lost link closed the app from the dashboard")
+        self.assertEqual(app.stop(), 0, app.seen[-20:])
+
     def test_a_damaged_book_is_kept(self):
         (self.data / "garagebook.dat").write_bytes(b"GBOOK\r\n\x1a" + bytes(200))
         app = self.start("book: damaged, 0 records")

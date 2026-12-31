@@ -2,6 +2,12 @@
 
 Newest first.
 
+## 0.1.2
+
+- Built with NBT App SDK 0.29.2 and toolchain 1.6.0. SDK 0.24.1 cut the app's waits for input to 10 ms, so it woke far more often than it needed to.
+- The SDK now handles a firm press of **BACK** itself, so the app's own workaround is gone. A controller link that drops while BACK is down is still not taken as a press.
+- The dashboard says that **BACK** closes the app. Its bars stand clear of the text, and all buttons are taller, so the focus ring no longer touches the letters.
+
 ## 0.1.1
 
 - The community catalog now also has the package for the original NBT. It has never run on a real one.

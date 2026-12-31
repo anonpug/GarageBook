@@ -85,7 +85,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: NBTFoundry/manager
-          ref: 7d9a1b307270efee34dfd2ee1365fbbe16aaa5bc
+          ref: 5e62e8502514dbb1575e657245d2748d13b0014a
           path: manager
           persist-credentials: false
       - run: |

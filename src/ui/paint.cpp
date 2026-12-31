@@ -27,7 +27,7 @@ struct Box {
 
 // Where a finger can land, on the 1280 x 480 layout.
 Box home_button(unsigned i) {
-  const Box b = {36 + 244 * static_cast<int>(i), 374, 232, 47};
+  const Box b = {36 + 244 * static_cast<int>(i), 368, 232, 56};
   return b;
 }
 const Box kJobs = {36, 60, 770, 300}, kOdometer = {822, 60, 422, 142}, kLast = {822, 214, 422, 146};
@@ -46,13 +46,13 @@ Box row(unsigned i) {
   return b;
 }
 Box picker_button(unsigned i) {
-  const Box b = {66 + 264 * static_cast<int>(i), 352, 250, 47};
+  const Box b = {66 + 264 * static_cast<int>(i), 350, 250, 54};
   return b;
 }
 const Box kDialog = {290, 96, 700, 288};
 Box dialog_button(unsigned i, unsigned count) {
-  const Box b = {count == 1 ? 510 : 320 + 330 * static_cast<int>(i), 318, count == 1 ? 260 : 310,
-                 47};
+  const Box b = {count == 1 ? 510 : 320 + 330 * static_cast<int>(i), 316, count == 1 ? 260 : 310,
+                 54};
   return b;
 }
 
@@ -306,7 +306,7 @@ class Canvas {
       box(b.x + 4, b.y + 4, b.w - 8, b.h - 8, enabled ? kCyan : kGrey, 4);
       box(b.x + 7, b.y + 7, b.w - 14, b.h - 14, kField, 3);
     }
-    text(b.x, b.y + 24, b.w, label, enabled ? kWhite : kGrey, fonts.item, kCenter);
+    text(b.x, b.y + b.h / 2, b.w, label, enabled ? kWhite : kGrey, fonts.item, kCenter);
   }
 
  private:
@@ -393,9 +393,9 @@ void draw_home(Canvas& c, const View& v, uint32_t accent) {
     // The state takes the room the name leaves.
     const int from = c.fit.px(112), edge = c.fit.px(780), gap = c.fit.px(16);
     const int room = std::min(c.width(j.name, f.item), edge - from);
-    c.text_px(from, b.y + 22, room, j.name, kWhite, f.item, kLeft);
-    c.text_px(from + room + gap, b.y + 22, edge - from - room - gap, j.left, color, f.line, kRight);
-    c.bar(112, b.y + 43, 668, 6, j.used, color);
+    c.text_px(from, b.y + 21, room, j.name, kWhite, f.item, kLeft);
+    c.text_px(from + room + gap, b.y + 21, edge - from - room - gap, j.left, color, f.line, kRight);
+    c.bar(112, b.y + 46, 668, 6, j.used, color);
   }
 
   draw_odometer(c, v, accent);

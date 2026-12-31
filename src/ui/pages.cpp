@@ -522,9 +522,9 @@ void Notebook::build_home() {
     v.home.enabled[i] = true;
   }
 #if defined(__QNXNTO__) && defined(__X86__)
-  PUT(v.keys, "BACK: CLOSE");  // the original NBT keeps OPTION for iDrive
+  PUT(v.keys, "BACK: close");  // the original NBT keeps OPTION for iDrive
 #else
-  PUT(v.keys, "OPTION: SETTINGS");
+  PUT(v.keys, "BACK: close  |  OPTION: settings");
 #endif
   if (on_job) {
     uint32_t i = 0;
