@@ -230,6 +230,7 @@ class Notebook {
     bool date;
     int32_t value, least, most, step;
     Civil day;
+    int wanted;   // the day of the month last turned to: a shorter month on the way keeps it
     int field;    // the date's part, 0-2 in the order shown
     int button;   // -1: turning
     bool unsure;  // "Not sure" is offered
@@ -281,6 +282,7 @@ class Notebook {
 
   void open_picker(PickerUse use);
   void turn_picker(int by);
+  void end_of_month();
   void press_picker();
   void take_picker(bool known);
   int32_t picker_step(int index) const;
@@ -353,7 +355,7 @@ class Notebook {
 
   char toast_[80];
   uint8_t toast_tone_;
-  uint64_t toast_until_;
+  uint64_t toast_until_;  // 0: not on the screen yet
 
   Pending pending_;
   bool dirty_, mileage_back_, closing_;

@@ -2,6 +2,7 @@
 #include "ui/paint.hpp"
 
 #include <algorithm>
+#include <stdio.h>
 #include <string.h>
 
 #include "core/book.hpp"
@@ -238,34 +239,54 @@ class Canvas {
   void text_px(int x, int y, int width, const char* text, uint32_t color, const lv_font_t* font,
                lv_text_align_t align) {
     if (!text[0]) return;
-    if (cut_) {
-      const int32_t needs = draw::text_width(text, font);
-      if (needs > width) cut_(text, needs, width);
-    }
+    // A few pixels too long: its letters stand one closer, before it ends in dots.
+    const int needs = draw::text_width(text, font), between = static_cast<int>(strlen(text)) - 1;
+    const bool closer = needs > width && needs - between <= width;
+    if (cut_ && needs > width && !closer) cut_(text, needs, width);
     lv_obj_t* label = draw::label(screen_, text, font, color, fit.ox + x,
                                   fit.oy + fit.py(y) - lv_font_get_line_height(font) / 2, width);
-    if (label)
-      lv_obj_set_style_text_align(label, align, 0);
-    else
+    if (!label) {
       ok = false;
+      return;
+    }
+    lv_obj_set_style_text_align(label, align, 0);
+    if (closer) lv_obj_set_style_text_letter_space(label, -1, 0);
   }
   void text(int x, int y, int w, const char* s, uint32_t color, const lv_font_t* font,
             lv_text_align_t align) {
     text_px(fit.px(x), y, fit.px(w), s, color, font, align);
   }
   int width(const char* s, const lv_font_t* font) const { return draw::text_width(s, font); }
-  int lines(const char* s, int w) const {
-    lv_point_t size;
-    lv_text_get_size(&size, s, fonts.line, 0, 0, fit.px(w), LV_TEXT_FLAG_NONE);
-    return static_cast<int>(size.y / lv_font_get_line_height(fonts.line));
-  }
-  void paragraph(int x, int y, int w, const char* s, uint32_t color, int lines) {
-    if (cut_) {
-      const int needs = this->lines(s, w);
-      if (needs > lines) cut_(s, needs, lines);
+  /* `s` with its lines ended at spaces only. LVGL breaks a line after a comma, a
+   * dot or a hyphen as well, and so inside a number or a date: "86," "433 mi". */
+  struct Lines {
+    char text[256];
+    int count;
+    Lines(const Canvas& c, const char* s, int room) : count(1) {
+      snprintf(text, sizeof(text), "%s", s);
+      char *line = text, *space = NULL;
+      for (char* p = text;; ++p) {
+        const char end = *p;
+        if (end && end != ' ') continue;
+        *p = 0;
+        const bool over = c.width(line, c.fonts.line) > room;
+        *p = end;
+        if (over && space) {
+          *space = '\n';
+          line = space + 1;
+          ++count;
+        }
+        if (!end) break;
+        space = p;
+      }
     }
-    ok = draw::paragraph(screen_, s, fonts.line, color, fit.ox + fit.px(x), fit.oy + fit.py(y),
-                         fit.px(w), lines) &&
+  };
+  int lines(const char* s, int w) const { return Lines(*this, s, fit.px(w)).count; }
+  void paragraph(int x, int y, int w, const char* s, uint32_t color, int lines) {
+    const Lines wrapped(*this, s, fit.px(w));
+    if (cut_ && wrapped.count > lines) cut_(s, wrapped.count, lines);
+    ok = draw::paragraph(screen_, wrapped.text, fonts.line, color, fit.ox + fit.px(x),
+                         fit.oy + fit.py(y), fit.px(w), lines) &&
          ok;
   }
   /* The box to tick, centred on `y`: as high as it is wide on every screen. */
@@ -306,7 +327,8 @@ class Canvas {
       box(b.x + 4, b.y + 4, b.w - 8, b.h - 8, enabled ? kCyan : kGrey, 4);
       box(b.x + 7, b.y + 7, b.w - 14, b.h - 14, kField, 3);
     }
-    text(b.x, b.y + b.h / 2, b.w, label, enabled ? kWhite : kGrey, fonts.item, kCenter);
+    text(b.x, b.y + b.h / 2, b.w, label, enabled ? kWhite : kGrey,
+         fitting(label, b.w - 24, fonts.item, fonts.line), kCenter);
   }
 
  private:
@@ -384,17 +406,27 @@ void draw_home(Canvas& c, const View& v, uint32_t accent) {
     c.text(60, 180, 722, v.home.empty[0], kWhite, f.item, kCenter);
     c.text(60, 220, 722, v.home.empty[1], kGrey, f.line, kCenter);
   }
+  // Each name and its state on one line: where that is too long the state has fewer words, or all
+  // the names smaller letters.
+  const int from = c.fit.px(112), edge = c.fit.px(780), gap = c.fit.px(16);
+  const char* states[kHomeJobs];
+  const lv_font_t* names = f.item;
+  for (unsigned i = 0; i < v.home.job_count; ++i) {
+    const ViewJob& j = v.home.jobs[i];
+    const int room = edge - from - gap - c.width(j.name, f.line);
+    states[i] = c.width(j.left, f.line) <= room ? j.left : j.brief;
+    if (c.width(j.name, f.item) + gap + c.width(states[i], f.line) > edge - from) names = f.line;
+  }
   for (unsigned i = 0; i < v.home.job_count; ++i) {
     const ViewJob& j = v.home.jobs[i];
     const Box b = home_job(i);
     const uint32_t color = tone_color(j.tone, accent, kWhite);
     if (v.focus == kFirstJobSlot + i) c.outlined(b, kField, kCyan, 3);
     c.icon(62, b.y + 29, 32, j.icon, j.used < 0 ? kGrey : color);
-    // The state takes the room the name leaves.
-    const int from = c.fit.px(112), edge = c.fit.px(780), gap = c.fit.px(16);
-    const int room = std::min(c.width(j.name, f.item), edge - from);
-    c.text_px(from, b.y + 21, room, j.name, kWhite, f.item, kLeft);
-    c.text_px(from + room + gap, b.y + 21, edge - from - room - gap, j.left, color, f.line, kRight);
+    const int room = std::min(c.width(j.name, names), edge - from);
+    c.text_px(from, b.y + 21, room, j.name, kWhite, names, kLeft);
+    c.text_px(from + room + gap, b.y + 21, edge - from - room - gap, states[i], color, f.line,
+              kRight);
     c.bar(112, b.y + 46, 668, 6, j.used, color);
   }
 
@@ -406,9 +438,9 @@ void draw_home(Canvas& c, const View& v, uint32_t accent) {
   const int x = v.home.last_icon ? 890 : 842;
   c.text(x, 283, 1224 - x, v.home.last[0], kWhite,
          c.fitting(v.home.last[0], 1224 - x, f.item, f.line), kLeft);
-  const int from = c.fit.px(842), day = c.width(v.home.last[1], f.line);
-  c.text_px(from, 331, day, v.home.last[1], kGrey, f.line, kLeft);
-  c.text_px(from + day, 331, c.fit.px(1224) - from - day, v.home.last[2], kGrey, f.line, kRight);
+  const int left = c.fit.px(842), day = c.width(v.home.last[1], f.line);
+  c.text_px(left, 331, day, v.home.last[1], kGrey, f.line, kLeft);
+  c.text_px(left + day, 331, c.fit.px(1224) - left - day, v.home.last[2], kGrey, f.line, kRight);
 
   for (unsigned i = 0; i < kHomeButtons; ++i)
     c.button(home_button(i), v.home.buttons[i], i == v.focus, v.home.enabled[i],
@@ -471,7 +503,7 @@ void draw_card(Canvas& c, const View& v, uint32_t accent) {
   if (card.big[0]) {
     y += 20;
     c.text(x, y, w, card.big, tone_color(card.tone, accent, kWhite),
-           c.fitting(card.big, w, f.title, f.item), kLeft);
+           c.fitting(card.big, w, f.title, c.fitting(card.big, w, f.item, f.line)), kLeft);
     y += 26;
   }
   if (card.used >= 0) {
@@ -517,12 +549,9 @@ void draw_rows(Canvas& c, const View& v, uint32_t accent) {
     c.icon(x, y, 26, r.icon,
            r.tone && r.tone != kMuted ? tone_color(r.tone, accent, kGrey) : kGrey);
     if (icons) x += 40;
-    // Beside a long name only the last part of the value: "Installed, 05/02/2026".
     const int edge = c.fit.px(784), from = c.fit.px(x), gap = c.fit.px(16);
     const int spare = edge - from - gap - c.width(r.text, f.line);
-    const char* value = r.value;
-    if (const char* last = strrchr(value, ' '))
-      if (last > value && last[-1] == ',' && c.width(value, f.line) > spare) value = last + 1;
+    const char* const value = r.brief[0] && c.width(r.value, f.line) > spare ? r.brief : r.value;
     const int needs = c.width(value, f.line);
     const int room = value[0] ? std::min(needs, std::max(spare, c.fit.px(300))) : -gap;
     c.text_px(from, y, edge - from - gap - room, r.text,
@@ -631,11 +660,15 @@ int Painter::draw(void* self, const nbt::ui::DrawContext& where) {
       draw_rows(c, v, color);
   }
   c.box(0, 433, 1280, 2, kStroke, 0);
-  if (v.toast[0])
-    c.text(36, 457, 660, v.toast, tone_color(v.toast_tone, color, color), c.fonts.line, kLeft);
-  else
-    c.text(36, 457, 540, v.footer, v.locked ? kWhite : kGrey, c.fonts.line, kLeft);
-  c.text(590, 457, 654, v.keys, kGrey, c.fonts.line, kRight);
+  // What the keys do gives way to a message that needs the room.
+  const char* const said = v.toast[0] ? v.toast : v.footer;
+  c.text(36, 457, 1208, said,
+         v.toast[0] ? tone_color(v.toast_tone, color, color)
+         : v.locked ? kWhite
+                    : kGrey,
+         c.fonts.line, kLeft);
+  if (c.width(said, c.fonts.line) + c.fit.px(24) + c.width(v.keys, c.fonts.line) <= c.fit.px(1208))
+    c.text(36, 457, 1208, v.keys, kGrey, c.fonts.line, kRight);
   if (v.dialog.shown) draw_dialog(c, v, color);
   return c.ok ? 0 : -1;
 }

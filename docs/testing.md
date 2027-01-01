@@ -7,7 +7,7 @@ In a car only the mileage has been checked ([what and when](compatibility.md#wha
 | `test_core` | Dates, distances, due rules, records and the file format, with a second, simpler calculator and seeded random cases |
 | `test_store` | Saving and loading with the disk failing or the power going at every single step |
 | `test_ui` | Whole jobs by the knob alone, a fresh install, updates from all three betas, the mileage from the car and what happens when it stops, comes and goes, leaps, or the odometer is replaced, lists that are sorted anew under the knob, entries while the car is driven, repair, and 6 random walks through the app that are reloaded and compared |
-| `render_gallery` | Every screen at five sizes, with no text cut |
+| `render_gallery` | Every screen at five sizes, and every job's and part's name beside everything that can be said of it: no text cut, none drawn over another, no number or date on two lines |
 | `test_app.py` | The real program on a virtual display: launch, saved book, a job logged while driving, damaged book, idle load, phone page, signed packages |
 | `bench` | Times with a full book. Not a pass or fail test |
 
