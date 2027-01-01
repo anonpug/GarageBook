@@ -176,7 +176,8 @@ class UserLaunchTest(unittest.TestCase):
         temporary.write_text(f"{sequence} {value}\n")
         temporary.rename(self.cds / f"nbt-bridge1-cds-{name}")
 
-    def start(self, book="book: first run, 0 records"):
+    def start(self, book="book: first run, 0 records", settle=0.6):
+        """`settle`: a push counts half a second after the page is up."""
         for end in (self.app_end, self.controller):
             if end:
                 end.close()
@@ -200,6 +201,7 @@ class UserLaunchTest(unittest.TestCase):
         self.assertIn("phone page on", "\n".join(app.seen))
         self.sequence, self.rotation = 0, 0
         self.send()
+        time.sleep(settle)
         return app
 
     def send(self, keys=0):
@@ -341,6 +343,36 @@ class UserLaunchTest(unittest.TestCase):
         self.tap(BACK, held=0.7)
         app.wait(r"BACK: closing", timeout=3)
         self.assertEqual(app.stop(None), 0, app.seen[-20:])
+
+    def test_a_second_push_on_the_entry_in_idrive_opens_nothing(self):
+        """It is read once the page is up, or back: BACK then still closes from
+        the dashboard. Half a second later a push counts."""
+        app = self.start()
+        self.set_up(app)
+        self.assertEqual(app.stop(), 0, app.seen[-20:])
+        for how in ("start", "show", "pause"):
+            for late in (False, True):
+                with self.subTest(how=how, late=late):
+                    app = self.start("book: loaded", settle=0)
+                    if how == "show":
+                        time.sleep(0.8)
+                        app.proc.send_signal(signal.SIGUSR1)
+                        time.sleep(0.05)
+                    elif how == "pause":
+                        time.sleep(0.8)
+                        app.proc.send_signal(signal.SIGSTOP)
+                        if not late:
+                            self.tap(PRESS, wait=0)  # as iDrive took the screen
+                        time.sleep(3.2)
+                        app.proc.send_signal(signal.SIGCONT)
+                    if late:
+                        time.sleep(0.8)
+                    if late or how != "pause":
+                        self.tap(PRESS)
+                    time.sleep(0.5)
+                    self.tap(BACK, wait=0.5)
+                    self.assertEqual(app.proc.poll() is None, late, app.seen[-5:])
+                    self.assertEqual(app.stop(), 0, app.seen[-20:])
 
     def test_a_lost_controller_link_is_not_a_back_press(self):
         app = self.start()

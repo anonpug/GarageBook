@@ -14,6 +14,7 @@ Fixes only, found by drawing thousands of made-up books on every screen size.
 - When a job is over by the distance but not by the time, the card says "Left" beside the time.
 - A part whose known distance is less than 1 mi or km says "Unknown", not "At least 0 mi".
 - "1 record", not "1 records".
+- Pushing GarageBook's entry in iDrive twice no longer opens **Log a job** as well. The second push reached the app when its page came up. Pushes now count once the page has been there for half a second, also when it comes back from behind another screen.
 
 ## 0.1.2
 
