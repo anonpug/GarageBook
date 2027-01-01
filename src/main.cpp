@@ -30,10 +30,10 @@ using nbt::app::monotonic_ms;
 const uint64_t kSpeedMs = 250;      // between two looks at the speed
 const uint64_t kOdometerMs = 1000;  // the odometer, once it is known
 const uint64_t kGapMs = 3000;       // a loop that stood still this long was set aside
+const uint64_t kSettleMs = 5000;    // settings are written after this long without input
 // An entry in iDrive is often pushed twice. A push this soon after the page is
 // up, or back, was made for iDrive, not for what the knob is on here.
 const uint64_t kPushMs = 500;
-const uint64_t kSettleMs = 5000;    // settings are written after this long without input
 
 void rest(unsigned ms) {
   const timespec delay = {0, static_cast<long>(ms) * 1000000L};
