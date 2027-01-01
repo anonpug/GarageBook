@@ -5,7 +5,7 @@ Updated 2027-01-01. Keep this short and current: replace old lines, do not add a
 ## Version
 
 - 0.1.3 (release/version), merged to main.
-- The NBTFoundry community catalog has 0.1.2. 0.1.3 is not submitted.
+- NBTFoundry's community catalog has 0.1.2. 0.1.3 was submitted on 2027-01-01 and waits for their review: [pull request 49](https://github.com/NBTFoundry/community-apps/pull/49).
 
 ## Decisions
 
@@ -29,5 +29,5 @@ Updated 2027-01-01. Keep this short and current: replace old lines, do not add a
 
 ## Next steps
 
-- Submit 0.1.3 to the catalog, if the owner approves.
+- Answer the maintainer's comments on pull request 49, if any. Nothing announces them here, so look there.
 - Run the parked-car test in docs/testing.md.
