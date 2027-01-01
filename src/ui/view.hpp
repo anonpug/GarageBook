@@ -39,7 +39,8 @@ struct ViewRow {
   char text[64];
   char detail[96];
   char value[56];
-  uint8_t tone;  // the value's
+  char brief[48];  // for a value that does not fit beside the text; may be empty
+  uint8_t tone;    // the value's
   uint8_t icon;
   bool enabled;  // false: greyed, a press does nothing
   bool action;   // something done at once: drawn as a button
@@ -49,6 +50,7 @@ struct ViewRow {
 struct ViewJob {
   char name[40];
   char left[48];
+  char brief[48];  // the same in fewer words, for beside a long name
   uint8_t icon, tone;
   int16_t used;  // of the interval, in thousandths; -1: not known
 };

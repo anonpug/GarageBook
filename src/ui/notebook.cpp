@@ -284,7 +284,7 @@ void Notebook::say(uint8_t tone, const char* format, ...) {
   vsnprintf(toast_, sizeof(toast_), format, args);
   va_end(args);
   toast_tone_ = tone;
-  toast_until_ = now_ + 3500;
+  toast_until_ = 0;
   changed(false);
 }
 
@@ -306,7 +306,7 @@ void Notebook::ask(DialogId id, uint32_t arg, const char* title, const char* yes
 
 void Notebook::tick(uint64_t now, int32_t clock_day) {
   now_ = now;
-  if (toast_[0] && now >= toast_until_) {
+  if (toast_[0] && toast_until_ && now >= toast_until_) {
     toast_[0] = 0;
     changed(false);
   }
@@ -345,6 +345,8 @@ void Notebook::stop_editing() {
 
 void Notebook::presented() {
   if (shown_epoch_ != epoch_) shown_at_ = now_;
+  // Its time starts when it can be read: the disk may have taken longer than that.
+  if (toast_[0] && !toast_until_ && pending_ == kNothing) toast_until_ = now_ + 3500;
   shown_epoch_ = epoch_;
   shown_revision_ = revision_;
 }
@@ -997,6 +999,7 @@ void Notebook::open_picker(PickerUse use) {
               : today_.known       ? civil_from_days(today_.day)
               : car.odo_date.known ? civil_from_days(car.odo_date.day)
                                    : fallback;
+      p.wanted = p.day.day;
       break;
     }
     case kPickEvery:
@@ -1037,29 +1040,41 @@ void Notebook::turn_picker(int by) {
   }
   if (!p.date) {
     // From 1 up in thousands: 1000, 2000... and never past an end.
-    int64_t v = static_cast<int64_t>(p.value) + static_cast<int64_t>(by) * picker_step(p.step);
+    const int32_t step = picker_step(p.step), from = step > 1 && p.value == p.least ? 0 : p.value;
+    int64_t v = static_cast<int64_t>(from) + static_cast<int64_t>(by) * step;
     if (v < p.least) v = p.least;
     if (v > p.most) v = p.most;
     p.value = static_cast<int32_t>(v);
   } else {
-    const int part = date_part(book_.config.settings.date_format, p.field);
+    const uint8_t format = book_.config.settings.date_format;
+    const int part = date_part(format, p.field);
     if (part == 2) {
-      const int last = today_.known ? civil_from_days(today_.day).year : kMaxYear;
+      // Tomorrow's: the clock may be a day behind, as in today.hpp.
+      const int last = today_.known ? civil_from_days(today_.day + 1).year : kMaxYear;
       p.day.year = std::min(std::max(p.day.year + by, kMinYear), last);
     } else if (part == 1) {
       p.day.month = (p.day.month - 1 + by + 12) % 12 + 1;
     } else {
-      const int days = days_in_month(p.day.year, p.day.month);
-      p.day.day = (p.day.day - 1 + by + days) % days + 1;
+      // A month or a year that is still to come may have that day.
+      const int days = format == kDayFirst     ? 31
+                       : format == kMonthFirst ? days_in_month(2000, p.day.month)
+                                               : days_in_month(p.day.year, p.day.month);
+      p.wanted = p.day.day = (p.day.day - 1 + by + days) % days + 1;
     }
-    const int days = days_in_month(p.day.year, p.day.month);
-    if (p.day.day > days) p.day.day = days;
+    if (part) end_of_month();
   }
   changed(false);
 }
 
+/* The day turned to, or the last one of a shorter month. */
+void Notebook::end_of_month() {
+  Picker& p = picker_;
+  p.day.day = std::min(p.wanted, days_in_month(p.day.year, p.day.month));
+}
+
 void Notebook::press_picker() {
   Picker& p = picker_;
+  if (p.date) end_of_month();
   if (p.button < 0) {
     if (p.date ? p.field < 2 : p.step > 0)
       p.date ? ++p.field : --p.step;
@@ -1283,10 +1298,12 @@ void Notebook::work() {
       say(kBad, l == kFirstRun ? "There is no backup" : "The backup cannot be read");
       return;
     }
+    char records[24];
     ask(kRestoreDialog, 0, "Go back to the backup?", "Replace the book",
-        "The backup has %u records, the book now %u. What was added since the backup is lost from "
-        "the book.",
-        static_cast<unsigned>(spare_.event_count()), static_cast<unsigned>(book_.event_count()));
+        "The backup has %s, the book now %u. What was added since the backup is lost from the "
+        "book.",
+        fmt_records(spare_.event_count(), records, sizeof(records)),
+        static_cast<unsigned>(book_.event_count()));
     return;
   }
   Saved s;

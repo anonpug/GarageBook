@@ -64,6 +64,11 @@ const char* fmt_days(int32_t days, char* out, size_t size) {
   return out;
 }
 
+const char* fmt_records(uint32_t n, char* out, size_t size) {
+  snprintf(out, size, "%u record%s", static_cast<unsigned>(n), n == 1 ? "" : "s");
+  return out;
+}
+
 const char* month_short(int month) {
   static const char* const kNames[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
@@ -76,7 +81,9 @@ const char* status_name(Status s) {
   return kNames[s];
 }
 
-const char* fmt_due(const DueInfo& d, const Settings& s, char* out, size_t size) {
+namespace {
+
+const char* due_text(const DueInfo& d, const Settings& s, bool brief, char* out, size_t size) {
   const Unit unit = static_cast<Unit>(s.unit);
   char span[32], days[32];
   span[0] = days[0] = 0;
@@ -92,7 +99,7 @@ const char* fmt_due(const DueInfo& d, const Settings& s, char* out, size_t size)
   if (d.has_days) fmt_days(d.days_left, days, sizeof(days));
   const bool over_distance = d.has_distance && d.left < 0,
              over_days = d.has_days && d.days_left < 0;
-  if (over_distance && over_days)
+  if (over_distance && over_days && !brief)
     snprintf(out, size, "Overdue by %s, %s", span, days);
   else if (over_distance || over_days)
     snprintf(out, size, "Overdue by %s", over_distance ? span : days);
@@ -101,9 +108,12 @@ const char* fmt_due(const DueInfo& d, const Settings& s, char* out, size_t size)
   else if (d.has_days && !d.days_left)
     snprintf(out, size, "Due today");
   else if (span[0] && days[0])
-    snprintf(out, size, "%s or %s left", span, days);
+    snprintf(out, size, "%s or %s%s", span, days, brief ? "" : " left");
   else if (span[0] || days[0])
-    snprintf(out, size, "%s left%s", span[0] ? span : days, d.partial ? ", or sooner" : "");
+    snprintf(out, size, "%s%s", span[0] ? span : days,
+             !d.partial ? " left"
+             : brief    ? " or sooner"
+                        : " left, or sooner");
   else if (!d.last)
     snprintf(out, size, "No job recorded");
   else if (!d.base)
@@ -115,6 +125,15 @@ const char* fmt_due(const DueInfo& d, const Settings& s, char* out, size_t size)
   else
     snprintf(out, size, "Cannot be worked out");
   return out;
+}
+
+}  // namespace
+
+const char* fmt_due(const DueInfo& d, const Settings& s, char* out, size_t size) {
+  return due_text(d, s, false, out, size);
+}
+const char* fmt_due_brief(const DueInfo& d, const Settings& s, char* out, size_t size) {
+  return due_text(d, s, true, out, size);
 }
 
 const char* fmt_state(const DueInfo& d, const Settings& s, char* out, size_t size) {
@@ -155,13 +174,25 @@ const char* fit_name(const Usage& u) {
   return u.fitted ? "Fitted" : u.ever ? "Removed" : "Not fitted";
 }
 
+bool has_usage(const Usage& u, Unit unit) {
+  return u.any_distance && (u.complete || u.distance >= mm_per(unit));
+}
+
 const char* fmt_usage(const Usage& u, Unit unit, char* out, size_t size) {
   char span[32];
-  if (!u.any_distance)
+  if (!has_usage(u, unit))
     snprintf(out, size, "Unknown");
   else
     snprintf(out, size, "%s%s", u.complete ? "" : "At least ",
              fmt_span(u.distance, unit, span, sizeof(span)));
+  return out;
+}
+
+const char* fmt_usage_brief(const Usage& u, Unit unit, char* out, size_t size) {
+  char n[16];
+  if (u.complete || !has_usage(u, unit)) return fmt_usage(u, unit, out, size);
+  snprintf(out, size, "%s+ %s", fmt_number(to_units_down(u.distance, unit), n, sizeof(n)),
+           unit_name(unit));
   return out;
 }
 

@@ -2,6 +2,19 @@
 
 Newest first.
 
+## 0.1.3
+
+Fixes only, found by drawing thousands of made-up books on every screen size.
+
+- Text beside a long name is no longer cut off. The dashboard and the lists then use fewer words ("Overdue by 900 mi" for "Overdue by 900 mi, 12 days", "4,000+ mi" for "At least 4,000 mi") or smaller letters, and so do long buttons.
+- A number or a date no longer breaks over two lines ("86," and "433 mi").
+- A message stays for its 3.5 seconds even when the disk took longer than that, and the one about a failed save is shown in full.
+- The date wheels keep the day through a shorter month: January 31, past February, is March 31. February 29 can be picked before its year, the 31st before its month, and the new year while the clock is a day behind.
+- The number wheels go in round steps from their lowest value: 1 to 1,000, not 1,001.
+- When a job is over by the distance but not by the time, the card says "Left" beside the time.
+- A part whose known distance is less than 1 mi or km says "Unknown", not "At least 0 mi".
+- "1 record", not "1 records".
+
 ## 0.1.2
 
 - Built with NBT App SDK 0.29.2 and toolchain 1.6.0. SDK 0.24.1 cut the app's waits for input to 10 ms, so it woke far more often than it needed to.

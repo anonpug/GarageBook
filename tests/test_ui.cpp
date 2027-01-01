@@ -2,6 +2,7 @@
 /* The screens without a display: whole jobs by the knob alone, also
  * while the car is driven, failed saves, repair, and a long random walk (plan G01-G13, G17-G22). */
 #include <string.h>
+#include <string>
 
 #include "beta1_book.hpp"
 #include "beta1_jobs.hpp"
@@ -451,11 +452,235 @@ static void failures() {
   c.press("Settings");
   c.press("Backup");
   c.press("Go back to the backup");
-  CHECK(strstr(c.v().dialog.text, "has 1 records, the book now 2"));
+  CHECK(strstr(c.v().dialog.text, "has 1 record, the book now 2"));
   c.yes();
   c.toast("Backup restored");
   c.boot();
   CHECK(c.n->book().event_count() == 1);
+}
+
+/* A disk that takes long, or longer to fail: what came of it is still said. */
+static void slow_disk() {
+  for (int fails = 0; fails < 2; ++fails) {
+    Car c;
+    c.setup(60000);
+    c.press("Log a job");
+    c.press("Engine oil");
+    c.press("Mileage then");
+    c.number(61000);
+    c.key(kPress);
+    c.at("Review");
+    c.disk.step = 0;
+    c.disk.stop = fails ? 0 : -1;
+    c.n->key(kPress);
+    c.n->view();
+    c.n->presented();
+    c.toast("Saving...");
+    c.n->work();
+    c.now += 20000;  // what it took
+    c.tick();
+    CHECK(strstr(c.v().toast, fails ? "Not saved" : "Saved"));
+    c.n->presented();
+    c.now += 3000, c.tick();
+    CHECK(c.v().toast[0]);
+    c.now += 1000, c.tick();
+    CHECK(!c.v().toast[0]);
+  }
+}
+
+/* The parts of the date on the wheels, as "Oct 31 2026". */
+static std::string wheels(Car& c) {
+  std::string out;
+  for (uint32_t i = 0; i < c.v().picker.segment_count; ++i)
+    out += (i ? " " : "") + std::string(c.v().picker.segments[i].text);
+  return out;
+}
+
+static void date_wheels() {
+  Car c;
+  c.today = day(2026, 12, 31);
+  c.setup(60000);
+  c.press("Log a job");
+  c.press("Engine oil");
+  c.press("Date");
+  CHECK(wheels(c) == "Dec 31 2026");
+  // Past November, which has no 31st, to a month that has one.
+  c.key(kTurnLeft);
+  CHECK(wheels(c) == "Nov 30 2026");
+  c.key(kTurnLeft);
+  CHECK(wheels(c) == "Oct 31 2026");
+  // The 29th of February comes before its year.
+  for (int i = 0; i < 8; ++i) c.key(kTurnLeft);
+  CHECK(wheels(c) == "Feb 28 2026");
+  c.key(kPress);
+  c.key(kTurnRight);
+  CHECK(wheels(c) == "Feb 29 2026");
+  c.key(kPress);
+  CHECK(wheels(c) == "Feb 28 2026");
+  c.key(kTurnLeft), c.key(kTurnLeft);
+  CHECK(wheels(c) == "Feb 29 2024");
+  c.key(kPress), c.key(kPress);
+  CHECK(!strcmp(c.row("Date").value, "02/29/2024"));
+  // The clock may be a day behind: the new year can be chosen on its first day.
+  c.press("Date");
+  c.key(kTurnLeft);
+  CHECK(wheels(c) == "Jan 29 2024");
+  c.key(kPress);
+  for (int i = 0; i < 28; ++i) c.key(kTurnLeft);
+  c.key(kPress);
+  for (int i = 0; i < 9; ++i) c.key(kTurnRight);
+  CHECK(wheels(c) == "Jan 1 2027");
+  c.key(kPress), c.key(kPress);
+  CHECK(!strcmp(c.row("Date").value, "01/01/2027"));
+  c.home();
+
+  // The day first: in February the 31st of another month can be chosen.
+  c.today = day(2027, 2, 10);
+  c.press("Settings");
+  c.press("Date format");
+  c.home();
+  c.press("Log a job");
+  c.press("Engine oil");
+  c.press("Date");
+  CHECK(wheels(c) == "10 Feb 2027");
+  for (int i = 0; i < 10; ++i) c.key(kTurnLeft);
+  CHECK(wheels(c) == "31 Feb 2027");
+  c.key(kPress);
+  CHECK(wheels(c) == "28 Feb 2027");
+  c.key(kTurnLeft);
+  CHECK(wheels(c) == "31 Jan 2027");
+  c.key(kPress), c.key(kPress), c.key(kPress);
+  CHECK(!strcmp(c.row("Date").value, "31.01.2027"));
+  // A finger on Confirm while the day is turned: a day that exists.
+  c.press("Date");
+  c.key(kPress);
+  c.key(kTurnRight);
+  c.key(kPress);
+  c.key(kTurnLeft);
+  c.key(kPress);                     // the buttons
+  c.key(kTurnRight), c.key(kPress);  // Adjust
+  CHECK(wheels(c) == "28 Feb 2026");
+  for (int i = 0; i < 3; ++i) c.key(kTurnRight);
+  CHECK(wheels(c) == "31 Feb 2026");
+  c.n->tap(0), c.pass();
+  CHECK(!strcmp(c.row("Date").value, "28.02.2026"));
+}
+
+/* From the least there is the wheels go in round steps. */
+static void interval_wheels() {
+  Car c;
+  c.setup(60000);
+  c.press("Schedule");
+  c.press("Engine oil");
+  c.press("Every distance");
+  c.press("Another value");
+  CHECK(c.shown() == 5000 && c.step() == 1000);
+  for (int i = 0; i < 6; ++i) c.key(kTurnLeft);
+  CHECK(c.shown() == 1);
+  c.key(kTurnRight);
+  CHECK(c.shown() == 1000);
+  c.key(kTurnLeft);
+  c.key(kPress);
+  for (int i = 0; i < 5; ++i) c.key(kTurnRight);
+  CHECK(c.shown() == 500);
+  c.key(kPress), c.key(kPress);
+  c.key(kTurnLeft), c.key(kTurnRight);
+  CHECK(c.shown() == 500);
+  c.key(kPress), c.key(kPress);
+  CHECK(!strcmp(c.row("Every distance").value, "500 mi"));
+  c.press("Every months");
+  c.press("Another value");
+  c.key(kTurnLeft), c.key(kTurnLeft);
+  CHECK(c.shown() == 1);
+  c.key(kPress);
+  c.key(kTurnRight);
+  CHECK(c.shown() == 2);
+}
+
+/* Over by the distance, but not by the time yet: the card says which is which. */
+static void over_and_left() {
+  Car c;
+  c.setup(60000);
+  c.press("Log a job");
+  c.press("Engine oil");
+  c.press("Mileage then");
+  c.number(60000);
+  c.key(kPress), c.pass();
+  c.press("Save");
+  c.home();
+  c.press("Schedule");
+  c.press("Engine oil");
+  c.press("Every distance");
+  c.press("1,000 mi");
+  c.press("Every months");
+  c.press("12 months");
+  CHECK(!strcmp(c.v().card.lines[0].label, "Left") && !strcmp(c.v().card.lines[1].label, ""));
+  c.home();
+  c.mileage(61500);
+  c.press("Schedule");
+  c.press("Engine oil");
+  CHECK(!strcmp(c.v().card.lines[0].label, "Over by") &&
+        !strcmp(c.v().card.lines[0].value, "500 mi"));
+  CHECK(!strcmp(c.v().card.lines[1].label, "Left") &&
+        !strcmp(c.v().card.lines[1].value, "12 months"));
+}
+
+static std::string due(const DueInfo& d, Unit unit, bool brief) {
+  Settings set = Settings();
+  set.unit = static_cast<uint8_t>(unit);
+  char out[64];
+  return brief ? fmt_due_brief(d, set, out, sizeof(out)) : fmt_due(d, set, out, sizeof(out));
+}
+static std::string used(Mm distance, bool complete, bool brief) {
+  Usage u = Usage();
+  u.fitted = u.ever = u.any_distance = true;
+  u.complete = complete, u.distance = distance;
+  char out[64];
+  return brief ? fmt_usage_brief(u, kMiles, out, sizeof(out))
+               : fmt_usage(u, kMiles, out, sizeof(out));
+}
+/* What has no room beside a long name has fewer words, not its end cut off. */
+static void brief_texts() {
+  DueInfo d = DueInfo();
+  d.status = kNotDue;
+  d.has_distance = d.has_days = true;
+  d.left = 5638 * kMmPerMile, d.days_left = 770;
+  CHECK(due(d, kMiles, false) == "5,638 mi or 25 months left");
+  CHECK(due(d, kMiles, true) == "5,638 mi or 25 months");
+  d.status = kOverdue;
+  d.left = -900 * kMmPerMile, d.days_left = -12;
+  CHECK(due(d, kMiles, false) == "Overdue by 900 mi, 12 days");
+  CHECK(due(d, kMiles, true) == "Overdue by 900 mi");
+  d.left = 900 * kMmPerMile;
+  CHECK(due(d, kMiles, true) == "Overdue by 12 days");
+  d.status = kSoon;
+  d.has_days = false, d.partial = true;
+  CHECK(due(d, kMiles, false) == "900 mi left, or sooner");
+  CHECK(due(d, kMiles, true) == "900 mi or sooner");
+  CHECK(due(d, kKilometres, true) == "1,448 km or sooner");
+
+  CHECK(used(4000 * kMmPerMile, true, false) == "4,000 mi");
+  CHECK(used(4000 * kMmPerMile, true, true) == "4,000 mi");
+  CHECK(used(4000 * kMmPerMile, false, false) == "At least 4,000 mi");
+  CHECK(used(4000 * kMmPerMile, false, true) == "4,000+ mi");
+  // "At least 0 mi" tells nothing.
+  CHECK(used(kMmPerMile - 1, false, false) == "Unknown" && used(0, false, true) == "Unknown");
+  CHECK(used(0, true, false) == "0 mi" && used(kMmPerMile - 1, true, true) == "under 1 mi");
+
+  // A job of an unknown day and mileage, on the dashboard.
+  Car c;
+  c.setup(60000);
+  c.press("Log a job");
+  c.press("Engine oil");
+  for (int i = 0; i < 2; ++i) {
+    c.press(i ? "Mileage then" : "Date");
+    while (c.v().picker.button < 0) c.key(kPress);
+    c.key(kTurnRight), c.key(kTurnRight), c.key(kPress);
+  }
+  c.press("Review");
+  c.press("Save");
+  c.home();
+  CHECK(!strcmp(c.v().home.last[1], "No date") && !strcmp(c.v().home.last[2], "No mileage"));
 }
 
 static void accent_colors() {
@@ -1464,6 +1689,11 @@ int main() {
   while_driving();
   unseen();
   failures();
+  slow_disk();
+  date_wheels();
+  interval_wheels();
+  over_and_left();
+  brief_texts();
   accent_colors();
   repair();
   new_day();

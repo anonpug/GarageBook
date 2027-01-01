@@ -282,9 +282,9 @@ void Notebook::card_item(uint16_t item, const DueInfo* due) {
       card_line(d.left < 0 ? "Over by" : "Left", "%s",
                 fmt_span(d.left, unit(), text, sizeof(text)));
     if (d.has_days)
-      card_line(d.days_left < 0  ? "Over by"
-                : d.has_distance ? ""
-                                 : "Left",
+      card_line(d.days_left < 0                 ? "Over by"
+                : d.has_distance && d.left >= 0 ? ""
+                                                : "Left",
                 "%s", fmt_days(d.days_left, text, sizeof(text)));
     if (d.has_due_at)
       card_line("Due at", "%s", fmt_reading(Reading::at(d.due_at), unit(), text, sizeof(text)));
@@ -297,7 +297,7 @@ void Notebook::card_item(uint16_t item, const DueInfo* due) {
     }
     char odo[80];
     if (d.unsure)
-      PUT(c.text, "A record without a date or mileage may be newer. Correct it in History.");
+      PUT(c.text, "Incomplete records may be newer. See History.");
     else if (d.uncompared)
       PUT(c.text, "The car's mileage then was never compared. See Mileage.");
     else if (d.replaced)
@@ -308,7 +308,8 @@ void Notebook::card_item(uint16_t item, const DueInfo* due) {
   }
   const bool unsure = due && due->last_unsure;
   if (last) {
-    card_line(unsure ? "Last known" : "Last done", "%s", date_text(last->date, text, sizeof(text)));
+    card_line(unsure ? "Last known" : "Last done", "%s",
+              last->date.known ? date_text(last->date, text, sizeof(text)) : "No date");
     if (!c.big[0]) card_line("at", "%s", fmt_reading(last->odo, unit(), text, sizeof(text)));
   } else if (!c.text[0]) {
     PUT(c.text, "No job recorded yet.");
@@ -421,10 +422,13 @@ void Notebook::build_home() {
       ViewJob& j = v.home.jobs[home_jobs_];
       home_items_[home_jobs_++] = row.schedule->item;
       PUT(j.name, "%s", item_name(row.schedule->item));
-      if (s == kTrackOnly && row.due.last)
+      if (s == kTrackOnly && row.due.last) {
         PUT(j.left, "Tracking only");
-      else
+        PUT(j.brief, "Tracking only");
+      } else {
         fmt_due(row.due, set, j.left, sizeof(j.left));
+        fmt_due_brief(row.due, set, j.brief, sizeof(j.brief));
+      }
       j.icon = item_icon(row.schedule->item);
       j.tone = status_tone(s);
       j.used = used_share(*row.schedule, row.due);
@@ -475,7 +479,7 @@ void Notebook::build_home() {
       PUT(v.home.odo_line, "Read from the car");
     else
       PUT(v.home.odo_line, "%s %s", car.odo_source == kFromCar ? "From the car," : "Entered,",
-          car.odo_date.known ? day : "date unknown");
+          car.odo_date.known ? day : "no date");
   } else {
     PUT(v.home.odo_line, "%s",
         book_.config.here == book_.config.active ? "Waiting for the car" : "Press to enter it");
@@ -499,12 +503,15 @@ void Notebook::build_home() {
     char day[24], odo[32], ago[40];
     v.home.last_icon = item_icon(last->item);
     PUT(v.home.last[0], "%s", item_name(last->item));
-    PUT(v.home.last[1], "%s", date_text(last->date, day, sizeof(day)));
+    // Side by side on one line: short where something is not known.
+    PUT(v.home.last[1], "%s",
+        last->date.known ? date_text(last->date, day, sizeof(day)) : "No date");
     Mm since;
     if (book_.driven_since(book_.index_of(*last), &since))
       PUT(v.home.last[2], "%s ago", fmt_span(since, unit(), ago, sizeof(ago)));
     else
-      PUT(v.home.last[2], "%s", fmt_reading(last->odo, unit(), odo, sizeof(odo)));
+      PUT(v.home.last[2], "%s",
+          last->odo.known ? fmt_reading(last->odo, unit(), odo, sizeof(odo)) : "No mileage");
   } else {
     PUT(v.home.last[0], "Nothing logged yet");
   }
@@ -732,7 +739,7 @@ void Notebook::page_recovery(Rows& r) {
   }
   if (loaded_ == kUsePrevious) {
     ViewRow& row = r.add(kUsePreviousCopy, 0, "Use the copy");
-    PUT(row.value, "%u records", static_cast<unsigned>(book_.event_count()));
+    fmt_records(book_.event_count(), row.value, sizeof(row.value));
   }
   if (loaded_ == kUsePrevious || loaded_ == kDamaged) {
     PUT(r.add(kUseBackupInstead, 0, "Use your backup").value, "Made in Settings");
@@ -782,6 +789,7 @@ void Notebook::page_schedule(Rows& r) {
       if (r.n == r.focus) card_item(s.item, &d);
       ViewRow& row = r.add(kGoItem, s.item, item_name(s.item));
       fmt_due(d, set, row.value, sizeof(row.value));
+      fmt_due_brief(d, set, row.brief, sizeof(row.brief));
       row.icon = item_icon(s.item);
       row.tone = status_tone(d.status);
     }
@@ -911,6 +919,7 @@ void Notebook::page_log(Rows& r) {
       ViewRow& row = r.add(kLogItem, s.item, item_name(s.item));
       row.icon = item_icon(s.item);
       PUT(row.value, "%s%s", status_name(due_[i].due.status), favorite ? ", favorite" : "");
+      PUT(row.brief, "%s", status_name(due_[i].due.status));
       row.tone = status_tone(due_[i].due.status);
     }
   for (size_t i = 0; i < bundle_count(); ++i) {
@@ -1068,10 +1077,14 @@ void Notebook::page_parts(Rows& r) {
     }
     const Usage u = book_.usage(p);
     if (r.n == r.focus) card_part(p, u);
-    char name[64], use[48];
+    char name[64];
     ViewRow& row = r.add(kGoPart, p.id, fmt_part(p, name, sizeof(name)));
-    fmt_usage(u, unit(), use, sizeof(use));
-    PUT(row.value, "%s", u.fitted && u.any_distance ? use : fit_name(u));
+    if (u.fitted && has_usage(u, unit())) {
+      fmt_usage(u, unit(), row.value, sizeof(row.value));
+      fmt_usage_brief(u, unit(), row.brief, sizeof(row.brief));
+    } else {
+      PUT(row.value, "%s", fit_name(u));
+    }
     row.icon = kPartIcon;
   }
   if (r.n == before) r.add(kNoCommand, 0, "No parts here yet");
@@ -1141,8 +1154,8 @@ void Notebook::page_history(Rows& r) {
     PUT(v.title, "History");
   }
   refresh_history();
-  PUT(v.note, "%u record%s, newest first. Nothing here is ever deleted.",
-      static_cast<unsigned>(history_count_), history_count_ == 1 ? "" : "s");
+  PUT(v.note, "%s, newest first. Nothing here is ever deleted.",
+      fmt_records(history_count_, text, sizeof(text)));
   if ((history_time_ == 1 || history_time_ == 2) && !today_.known)
     PUT(v.note, "Today's date is not known: nothing to show.");
   PUT(r.add(kCycleHistoryKind, 0, "Show").value, "%s", kKinds[history_kind_]);
@@ -1168,6 +1181,7 @@ void Notebook::page_history(Rows& r) {
     PUT(row.value, "%s, %s",
         replaced ? (how == kVoids ? "Voided" : "Corrected") : action_name(e.action),
         date_text(e.date, day, sizeof(day)));
+    PUT(row.brief, "%s", day);
     row.tone = replaced ? kMuted : kPlain;
   }
   if (history_count_) r.n = start + history_count_;
@@ -1254,7 +1268,7 @@ void Notebook::page_settings(Rows& r) {
                        : "The car's clock is not set, or a record is dated later.");
   snprintf(b, sizeof(b), "Car %u", book_.config.active + 1u);
   Say::it(r.add(kGo, kCars, "Vehicles"), b, "Up to 4 cars, each with its own book.");
-  snprintf(b, sizeof(b), "%u records", static_cast<unsigned>(book_.event_count()));
+  fmt_records(book_.event_count(), b, sizeof(b));
   Say::it(r.add(kGo, kBackup, "Backup"), b, "Make a copy of the book, or go back to it.");
   Say::it(r.add(kGo, kHelp, "Help and about"), GARAGE_VERSION,
           "What GarageBook does and does not.");

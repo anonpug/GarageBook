@@ -11,6 +11,7 @@
 #include "check.hpp"
 #include "fake_disk.hpp"
 #include "nbt/ui/renderer.hpp"
+#include "ui/format.hpp"
 #include "ui/notebook.hpp"
 #include "ui/paint.hpp"
 
@@ -23,6 +24,76 @@ static void cut(const char* text, int32_t width, int32_t room) {
   ++cuts;
   printf("%s at %d: \"%s\" needs %d, has %d\n", drawn, drawn_width, text, static_cast<int>(width),
          static_cast<int>(room));
+}
+
+/* A line may only end at a space: "86," and "433 mi" on two lines read as two
+ * numbers. */
+static unsigned splits = 0;
+static void check_splits(lv_obj_t* obj) {
+  if (lv_obj_check_type(obj, &lv_label_class)) {
+    const char* text = lv_label_get_text(obj);
+    lv_point_t before, here;
+    lv_label_get_letter_pos(obj, 0, &before);
+    for (uint32_t i = 1; text[i]; ++i, before = here) {
+      lv_label_get_letter_pos(obj, i, &here);
+      if (here.y == before.y || text[i - 1] == ' ' || text[i - 1] == '\n') continue;
+      ++splits;
+      printf("%s at %d: \"%s\" is split at %u, before \"%.12s\"\n", drawn, drawn_width, text,
+             static_cast<unsigned>(i), text + i);
+    }
+  }
+  for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i)
+    check_splits(lv_obj_get_child(obj, static_cast<int32_t>(i)));
+}
+
+/* No text may be drawn over another one, unless a filled box between the two
+ * hides the first. */
+static unsigned overlaps = 0;
+struct Place {
+  lv_area_t area;
+  const char* text;  // NULL: a filled box
+};
+static bool apart(const lv_area_t& a, const lv_area_t& b) {
+  return a.x1 > b.x2 || b.x1 > a.x2 || a.y1 > b.y2 || b.y1 > a.y2;
+}
+static bool inside(const lv_area_t& a, const lv_area_t& b) {
+  return a.x1 >= b.x1 && a.x2 <= b.x2 && a.y1 >= b.y1 && a.y2 <= b.y2;
+}
+static void check_overlaps(lv_obj_t* obj, std::vector<Place>* before) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) {
+    lv_obj_t* const child = lv_obj_get_child(obj, static_cast<int32_t>(i));
+    Place p;
+    p.text = NULL;
+    lv_obj_get_coords(child, &p.area);
+    if (lv_obj_check_type(child, &lv_label_class)) {
+      p.text = lv_label_get_text(child);
+      const lv_font_t* const font = lv_obj_get_style_text_font(child, LV_PART_MAIN);
+      const int32_t high = lv_font_get_line_height(font), room = lv_area_get_width(&p.area);
+      lv_point_t size;
+      lv_text_get_size(&size, p.text, font, lv_obj_get_style_text_letter_space(child, LV_PART_MAIN),
+                       0, room, LV_TEXT_FLAG_NONE);
+      const int32_t spare = size.x < room && size.y <= high ? room - size.x : 0;
+      const lv_text_align_t align = lv_obj_get_style_text_align(child, LV_PART_MAIN);
+      const int32_t left = align == LV_TEXT_ALIGN_RIGHT    ? spare
+                           : align == LV_TEXT_ALIGN_CENTER ? spare / 2
+                                                           : 0;
+      p.area.x1 += left, p.area.x2 -= spare - left;
+      p.area.y1 += high / 5, p.area.y2 -= high / 5;  // the letters, without the space around
+      for (size_t k = before->size(); k-- > 0;) {
+        if (apart(p.area, (*before)[k].area)) continue;
+        if (!(*before)[k].text) {
+          if (inside(p.area, (*before)[k].area)) break;  // all of it is on this box
+          continue;
+        }
+        ++overlaps;
+        printf("%s at %d: \"%s\" is drawn over \"%s\"\n", drawn, drawn_width, p.text,
+               (*before)[k].text);
+      }
+    }
+    if (p.text || lv_obj_get_style_bg_opa(child, LV_PART_MAIN) == LV_OPA_COVER)
+      before->push_back(p);
+    check_overlaps(child, before);
+  }
 }
 
 struct Shots {
@@ -41,11 +112,17 @@ struct Shots {
     frame.stride = static_cast<size_t>(w) * 4;
     painter.cut = cut;
   }
-  void take(Notebook& n, const char* name) {
+  void draw(const View& v, const char* name) {
     drawn = name;
     drawn_width = width;
     renderer.invalidate();
-    CHECK(renderer.render(painter.page(n.view()), frame, NULL));
+    CHECK(renderer.render(painter.page(v), frame, NULL));
+    check_splits(lv_screen_active());
+    std::vector<Place> places;
+    check_overlaps(lv_screen_active(), &places);
+  }
+  void take(Notebook& n, const char* name) {
+    draw(n.view(), name);
     if (dir.empty()) return;
     char path[512];
     snprintf(path, sizeof(path), "%s/%s-%dx%d.ppm", dir.c_str(), name, width, height);
@@ -184,6 +261,133 @@ static void fill(Files& files) {
   files = d.files;
 }
 
+/* What stands beside a name, and the same in fewer words. */
+struct Said {
+  std::string text, brief;
+};
+static std::vector<Said> due_texts() {
+  static const struct {
+    Status status;
+    bool distance, days, partial;
+    int32_t left, days_left;
+  } kStates[] = {
+      {kNotDue, true, true, false, 158638, 800},  // 158,638 mi or 26 months left
+      {kNotDue, true, false, true, 158638, 0},    // 158,638 mi left, or sooner
+      {kNotDue, false, true, true, 0, 1000},      // 32 months left, or sooner
+      {kSoon, true, true, false, 0, 119},         // under 1 mi or 119 days left
+      {kOverdue, true, true, false, -158638, -800}, {kOverdue, true, false, false, -158638, 0},
+      {kOverdue, false, true, false, 0, -119},      {kDueNow, true, false, false, 0, 0},
+      {kUnknown, false, false, false, 0, 0},  // No job recorded
+      {kTrackOnly, false, false, false, 0, 0},
+  };
+  std::vector<Said> out;
+  const Event job = Event();
+  for (int unit = 0; unit < 2; ++unit) {
+    Settings set = Settings();
+    set.unit = static_cast<uint8_t>(unit);
+    const Mm one = mm_per(static_cast<Unit>(unit));
+    for (size_t i = 0; i < sizeof(kStates) / sizeof(*kStates) + 4; ++i) {
+      DueInfo d = DueInfo();
+      if (i < sizeof(kStates) / sizeof(*kStates)) {
+        d.status = kStates[i].status;
+        d.has_distance = kStates[i].distance, d.has_days = kStates[i].days;
+        d.partial = kStates[i].partial;
+        d.left = kStates[i].left * one, d.days_left = kStates[i].days_left;
+        if (d.status == kSoon) d.left = one / 2;
+      } else {  // why it is not known
+        const size_t why = i - sizeof(kStates) / sizeof(*kStates);
+        d.status = kUnknown;
+        d.last = &job;
+        d.base = why > 1 ? &job : NULL;
+        d.unsure = why == 1, d.uncompared = why == 2, d.replaced = why == 3;
+      }
+      char text[64], brief[64];
+      const Said said = {fmt_due(d, set, text, sizeof(text)),
+                         fmt_due_brief(d, set, brief, sizeof(brief))};
+      out.push_back(said);
+    }
+  }
+  const Said only = {"Tracking only", "Tracking only"};
+  out.push_back(only);
+  return out;
+}
+static std::vector<Said> usage_texts() {
+  std::vector<Said> out;
+  for (int unit = 0; unit < 2; ++unit)
+    for (int i = 0; i < 4; ++i) {
+      Usage u = Usage();
+      u.fitted = u.ever = u.any_distance = true;
+      u.complete = i % 2 == 0;
+      u.distance = (i < 2 ? 158638 : 1) * mm_per(static_cast<Unit>(unit));
+      char text[64], brief[64];
+      const Said said = {fmt_usage(u, static_cast<Unit>(unit), text, sizeof(text)),
+                         fmt_usage_brief(u, static_cast<Unit>(unit), brief, sizeof(brief))};
+      out.push_back(said);
+    }
+  const Said removed = {"Not fitted", ""};
+  out.push_back(removed);
+  return out;
+}
+/* Every job's and part's name beside everything that can be said of it: on the
+ * dashboard (`home`) and in the lists (`rows`). */
+static void beside_names(Shots& s, View home, View rows) {
+  std::vector<std::string> jobs, parts;
+  for (size_t i = 0; i < catalog_count(); ++i) jobs.push_back(catalog_at(i).name);
+  for (size_t i = 0; i < part_preset_count(); ++i) {
+    char name[64];
+    Part p = Part();
+    p.preset = part_preset_at(i).id, p.position = kFront;
+    parts.push_back(fmt_part(p, name, sizeof(name)));
+  }
+  CHECK(home.layout == kHomeLayout && home.home.job_count == kHomeJobs);
+  CHECK(rows.layout == kRowsLayout && rows.row_count == kPanelRows);
+  const std::vector<Said> due = due_texts(), usage = usage_texts();
+  std::vector<Said> log, records;
+  for (int i = kOverdue; i <= kTrackOnly; ++i) {
+    const std::string name = status_name(static_cast<Status>(i));
+    const Said said = {name + ", favorite", name};
+    log.push_back(said);
+  }
+  for (int i = 0; i < kActions + 2; ++i) {
+    const std::string what = i < kActions    ? action_name(static_cast<uint8_t>(i))
+                             : i == kActions ? "Voided"
+                                             : "Corrected";
+    const Said said = {what + ", 12/22/2026", "12/22/2026"},
+               never = {what + ", Unknown date", "Unknown date"};
+    records.push_back(said), records.push_back(never);
+  }
+  for (size_t n = 0; n < jobs.size(); ++n)
+    for (size_t i = 0; i < due.size(); i += kHomeJobs) {
+      for (size_t k = 0; k < kHomeJobs; ++k) {
+        ViewJob& j = home.home.jobs[k];
+        const Said& said = due[(i + k) % due.size()];
+        snprintf(j.name, sizeof(j.name), "%s", jobs[n].c_str());
+        snprintf(j.left, sizeof(j.left), "%s", said.text.c_str());
+        snprintf(j.brief, sizeof(j.brief), "%s", said.brief.c_str());
+      }
+      s.draw(home, "beside-home");
+    }
+  const struct {
+    const std::vector<std::string>* names;
+    const std::vector<Said>* said;
+  } kLists[] = {
+      {&jobs, &due}, {&jobs, &log}, {&jobs, &records}, {&parts, &usage}, {&parts, &records}};
+  rows.row_first = rows.focus = 0;
+  for (size_t list = 0; list < sizeof(kLists) / sizeof(*kLists); ++list)
+    for (size_t n = 0; n < kLists[list].names->size(); ++n)
+      for (size_t i = 0; i < kLists[list].said->size(); i += kPanelRows) {
+        for (size_t k = 0; k < kPanelRows; ++k) {
+          ViewRow& r = rows.rows[k];
+          const Said& said = (*kLists[list].said)[(i + k) % kLists[list].said->size()];
+          r.enabled = true, r.action = false, r.tick = 0, r.icon = kPartIcon;
+          snprintf(r.text, sizeof(r.text), "%s", (*kLists[list].names)[n].c_str());
+          snprintf(r.value, sizeof(r.value), "%s", said.text.c_str());
+          snprintf(r.brief, sizeof(r.brief), "%s", said.brief.c_str());
+        }
+        s.draw(rows, "beside-rows");
+      }
+}
+
 static void all(const char* dir, int width, int height) {
   Shots s(dir, width, height);
   Files files;
@@ -263,6 +467,10 @@ static void all(const char* dir, int width, int height) {
   c.key(kBackKey);
   c.press("Review");
   s.take(c.n, "review");
+  c.disk.step = 0, c.disk.stop = 0;
+  c.press("Save");
+  s.take(c.n, "not-saved");
+  c.disk.stop = -1;
   c.press("Save");
   s.take(c.n, "saved");
   c.home();
@@ -431,6 +639,10 @@ static void all(const char* dir, int width, int height) {
         store.save(&b) == kSaved);
   CHECK(c.n.start(true));
   s.take(c.n, "long-home");
+  const View home = c.n.view();
+  c.press("Schedule");
+  beside_names(s, home, c.n.view());
+  c.key(kOptionKey);
   const char* const pages[] = {"Schedule", "Log a job", "Parts", "History", "Settings"};
   for (int p = 0; p < 5; ++p) {
     c.press(pages[p]);
@@ -458,6 +670,7 @@ int main(int argc, char** argv) {
   const int only = argc > 2 ? atoi(argv[2]) : 0;
   for (int i = 0; i < 5; ++i)
     if (!only || kSizes[i][0] == only) all(argc > 1 ? argv[1] : "", kSizes[i][0], kSizes[i][1]);
-  printf("gallery: %u checks passed, %u texts cut\n", checks_made, cuts);
-  return cuts ? 1 : 0;
+  printf("gallery: %u checks passed, %u texts cut, %u split, %u over another\n", checks_made, cuts,
+         splits, overlaps);
+  return cuts || splits || overlaps ? 1 : 0;
 }
