@@ -31,6 +31,9 @@ const uint64_t kSpeedMs = 250;      // between two looks at the speed
 const uint64_t kOdometerMs = 1000;  // the odometer, once it is known
 const uint64_t kGapMs = 3000;       // a loop that stood still this long was set aside
 const uint64_t kSettleMs = 5000;    // settings are written after this long without input
+// An entry in iDrive is often pushed twice. A push this soon after the page is
+// up, or back, was made for iDrive, not for what the knob is on here.
+const uint64_t kPushMs = 500;
 
 void rest(unsigned ms) {
   const timespec delay = {0, static_cast<long>(ms) * 1000000L};
@@ -146,6 +149,7 @@ class App {
         book_(store_),
         phone_on_(false),
         drawn_(0),
+        up_(0),
         due_(true),
         refused_(garage::RefusedFrames::kTries) {}
 
@@ -196,6 +200,7 @@ class App {
   bool phone_on_;
   Car car_;
   uint32_t drawn_;
+  uint64_t up_;  // since when the page is on screen: the start, or back from behind iDrive
   bool due_;
   garage::RefusedFrames refused_;
 };
@@ -203,10 +208,11 @@ class App {
 void App::input(const nbt::ui::NavEvent& event, uint32_t epoch, uint64_t now) {
   // Nobody sees what a move would do. Holding BACK still closes (run()).
   if (refused_.waiting()) return;
-  // A press right after a turn means what the turn chose: that is shown first.
-  // On a page that came up in this same batch it is dropped (Notebook::key).
   const bool acts = event.key == nbt::ui::kNavSelect || event.key == nbt::ui::kNavTap ||
                     event.key == nbt::ui::kNavHold;
+  if (acts && now - up_ < kPushMs) return;
+  // A press right after a turn means what the turn chose: that is shown first.
+  // On a page that came up in this same batch it is dropped (Notebook::key).
   if (acts && stale() && book_.epoch() == epoch) draw(now);
   if (event.key == nbt::ui::kNavTap || event.key == nbt::ui::kNavHold) {
     const int slot =
@@ -230,6 +236,7 @@ int App::run() {
   window_.observe(&back_);
   garage::InputWait idle;
   uint64_t passed = monotonic_ms(), touched = passed;
+  up_ = passed;
   bool phone_failed = false;
   while (!lifecycle_.stopping()) {
     const uint64_t now = monotonic_ms();
@@ -243,6 +250,7 @@ int App::run() {
       car_.forget();
       book_.resumed();
       due_ = true;
+      up_ = now;
     }
     passed = now;
 

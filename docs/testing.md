@@ -8,7 +8,7 @@ In a car only the mileage has been checked ([what and when](compatibility.md#wha
 | `test_store` | Saving and loading with the disk failing or the power going at every single step |
 | `test_ui` | Whole jobs by the knob alone, a fresh install, updates from all three betas, the mileage from the car and what happens when it stops, comes and goes, leaps, or the odometer is replaced, lists that are sorted anew under the knob, entries while the car is driven, repair, and 6 random walks through the app that are reloaded and compared |
 | `render_gallery` | Every screen at five sizes, and every job's and part's name beside everything that can be said of it: no text cut, none drawn over another, no number or date on two lines |
-| `test_app.py` | The real program on a virtual display: launch, saved book, a job logged while driving, damaged book, idle load, phone page, signed packages |
+| `test_app.py` | The real program on a virtual display: launch, a second push on its entry in iDrive, saved book, a job logged while driving, damaged book, idle load, phone page, signed packages |
 | `bench` | Times with a full book. Not a pass or fail test |
 
 `make test-asan` runs the same programs, without the package test, under AddressSanitizer and UndefinedBehaviorSanitizer.
@@ -51,7 +51,7 @@ Use only a car that is parked and stays parked. Write down the unit, the NBT Man
 1. Install the package. Note which permissions NBT Manager lists.
 2. Open GarageBook. The welcome page appears.
 3. Set the units. The mileage is filled in: compare every digit with the cluster, once in miles and once in kilometres. In miles it may differ by 1. Choose **It matches** only if it does. Track two items and choose **Done**.
-4. Log a job, check that the mileage is filled in, and save it. Close the app with one press of BACK on the dashboard, and open it again. The record is there. Log one after dark, too: its date is the one the car shows.
+4. Log a job, check that the mileage is filled in, and save it. Close the app with one press of BACK on the dashboard, and open it again with two quick pushes on its entry: the dashboard stays, with the record on it. Log one after dark, too: its date is the one the car shows.
 5. After a normal trip, open GarageBook and compare the mileage with the cluster again.
 6. Correct the record, then void it. All three entries are in the history.
 7. Fit a part. After the next trip, check the distance on it. Replace it.
